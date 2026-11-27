@@ -77,8 +77,7 @@ plus SDL2 / libpng / zlib / FreeType / SDL2_net DLLs, `mupen64plus.ini`, `mupenc
 
 **Core on macOS.** There is no official macOS bundle for 2.6.0. The fetched 2.6.0 source builds cleanly with CMake: target
 `mupen64plus_core` (top-level CMakeLists.txt, `if(APPLE)`) produces `build/bin/emu/libmupen64plus.dylib` and copies `mupen64plus.ini`,
-`mupencheat.txt`, `font.ttf` beside it. It needs libpng for screenshots (`brew install libpng`; the target is skipped when missing; for
-a release, link libpng statically or take it from a pinned source, since the Homebrew dylib is not redistributable as is) and shares the
+`mupencheat.txt`, `font.ttf` beside it. libpng is built from a pinned source and linked statically (see Plugins below), and it shares the
 SDL2 dylib with `n64run` (`@loader_path/..`). Built without the core OSD (needs OGLFT + FreeType; RetroHub draws its own) and without
 netplay (RetroHub has its own lockstep). Checked: it loads, `CoreGetAPIVersions` returns 0x20302 / 0x20001 / 0x30300, and
 `n64run --headless` with the dylib runs through ROM load and stops at the missing video plugin (expected).
@@ -94,24 +93,49 @@ with the allow-jit entitlement, and drop `NO_ASM` for the `.S` linkage (`linkage
 convention). Not attempted; uncertain whether the 2.6.0 arm64 dynarec is stable enough. Lockstep needs both peers to run the same CPU
 mode only if they cross-play with Windows, which is not a goal now (a mixed dynarec / interpreter pair could desync).
 
-**Plugins on macOS arm64 (nothing is downloaded or built yet; sources are from memory, mark as uncertain until tried).**
-- *Video.* GLideN64 (github.com/gonetz/GLideN64) is the plugin RetroHub's settings, determinism list (`det_gfx.h`) and
-  `Video-GLideN64` config keys assume. It has an upstream CMake build for the Mupen64Plus target and macOS support exists in
-  `src/GLideNUI` / `osal` (uncertain how current; Apple Silicon needs a test), and it needs GL 3.3+ core, which macOS provides (4.1).
-  Output name must be `mupen64plus-video-GLideN64.dylib`. Fallbacks, in order: `mupen64plus-video-rice` (simplest, built by the stock
-  mupen64plus-video-rice Makefile with `OS=OSX`; GL 2.1 fixed function, which macOS still has, but a different config section and
-  looks/timing differ from GLideN64); `mupen64plus-video-glide64mk2` (3.3 core, OSX supported). If the plugin changes, `frontend.cpp`
-  (the `Video-GLideN64` dither key and the plugin name) and `det_gfx.h` need a per-plugin switch.
-- *RSP.* `mupen64plus-rsp-hle` (mupen64plus/mupen64plus-rsp-hle, pure C, `make OS=OSX`, no GL): builds on arm64 as is (the
-  `mupen64plus-rsp-cxd4` alternative has SSE paths, avoid). Output `mupen64plus-rsp-hle.dylib`.
-- *Audio.* `mupen64plus-audio-sdl` (the audio-sdl plugin is SDL2 based, despite the name; pure C, `make OS=OSX`, needs `sdl2-config`
-  or the shared SDL2 target): builds on arm64. Output `mupen64plus-audio-sdl.dylib`. `audio-sdl2` is not a separate upstream plugin.
-- *Input.* None needed: `n64run` itself.
-All plugins must link the same SDL2 dylib as `n64run` (one copy beside the exe) and be ad-hoc / Developer-ID signed together with the
-`.app` (lane 9). A `scripts/fetch-emu-mac.sh` that builds these three plugins from pinned tags (like the Windows `fetch-emu.ps1`) is the
-next step.
+**Plugins on macOS arm64 (built and verified).** `scripts/build-n64-plugins-mac.sh [build-dir]` fetches pinned source tarballs
+(SHA-256 checked, each into its own fresh dir under `<build>/n64-plugins/`), builds arm64 dylibs and writes them to `<build>/bin/emu/`,
+ad-hoc signed, with install names `@rpath/mupen64plus-<kind>-<name>.dylib`:
 
-**To run an N64 game on macOS now:** (1) build `n64run` and `mupen64plus_core`; (2) put `mupen64plus-rsp-hle.dylib`,
-`mupen64plus-audio-sdl.dylib` and `mupen64plus-video-GLideN64.dylib` (built from source, see above) into `build/bin/emu/`; (3) run
+| plugin | pin | tarball sha256 |
+|---|---|---|
+| `mupen64plus-rsp-hle.dylib` | mupen64plus-rsp-hle tag 2.6.0, `make OS=OSX` | `55099a50...0f80e5` |
+| `mupen64plus-audio-sdl.dylib` | mupen64plus-audio-sdl tag 2.6.0, `make OS=OSX` | `0803b848...f137` |
+| `mupen64plus-video-GLideN64.dylib` | GLideN64 commit `a04081a` (same as Windows), CMake | `ef76a7d4...79e6` |
+
+- *Video.* GLideN64 a04081a builds and runs on macOS arm64 unmodified (no fallback plugin needed): `-DMUPENPLUSAPI=On -DNOHQ=On
+  -DNO_OSD=On -DUSE_IPO=Off`, `-undefined dynamic_lookup` (the core API is resolved from the core handle at runtime) and an arm64
+  GL 3.3+ core context through the headless / SDL video extension. Differences from the Windows build: no hi-res texture pack support
+  (`NOHQ`; needs libpng + zstd wiring), no plugin-drawn text (`NO_OSD`, avoids FreeType; RetroHub draws its own OSD) and no Qt config
+  dialog (settings come from the core config / `--gfx`). It is video only, so none of this changes emulation results. Links only OpenGL
+  and libc++/libSystem. Copies `GLideN64.custom.ini` beside it.
+- *RSP.* `mupen64plus-rsp-hle` links libSystem only.
+- *Audio.* `mupen64plus-audio-sdl` is built **against the project's own SDL2 dylib** (`<build>/bin/libSDL2-2.0.0.dylib`, headers from the
+  FetchContent tree, rpath `@loader_path/..`), not Homebrew, so the bundle is self-contained and only one SDL copy is loaded. No
+  speexdsp / libsamplerate (`NO_SPEEX=1 NO_SRC=1`, so no `pkg-config` either): it uses the built-in trivial resampler.
+- *Input.* None needed: `n64run` itself.
+- *libpng.* The core's screenshot code needs libpng: the `mupen64plus_core` target builds libpng 1.6.44 from a pinned source tarball
+  (FetchContent, sha256 `0ef5b633...4f7c`) as a static library, zlib is the system `/usr/lib/libz.1.dylib`. `otool -L libmupen64plus.dylib`
+  shows only SDL2 (`@rpath`), libz, CoreFoundation, OpenGL and libSystem.
+- *Test ROM.* `python3 qa/mk_n64_test_rom.py out.z64` writes a tiny original hand-assembled ROM (no Nintendo code) that polls the pad and
+  submits an F3DEX display list each frame; `N64RUN_MUTE=1 RETROHUB_QA=1 n64run --rom out.z64 --game rhtest --emu-dir <build>/bin/emu
+  --headless --frames 300` runs 300 frames through the three plugins with a hidden window (GLideN64 draws, `--screenshot` works).
+  Still to do: ad-hoc / Developer-ID signing together with the `.app` (lane 9).
+
+**To run an N64 game on macOS now:** (1) build `n64run` and `mupen64plus_core`; (2) run `scripts/build-n64-plugins-mac.sh <build>` (puts the three plugins into `<build>/bin/emu/`); (3) run
 `n64run --rom game.z64 --game id --emu-dir build/bin/emu`; the hub (lane 6) still has to launch it and pass the macOS paths. Expected
 first-run risks: GLideN64's GL context request on macOS, the interpreter's speed, and window-title / tips features that are not ported.
+
+## Cores on macOS
+
+Libretro cores (retrorun) are `.dylib` files in `<build>/bin/cores/`. Details and the pinned hashes are in `docs/CORES.md` ("macOS").
+
+```
+cmake --build build-mac --target retrorun sameboy_rb_libretro beetle_psx_libretro   # the two rollback cores build with clang
+scripts/fetch-cores.sh build-mac                                                    # buildbot arm64 nightlies, SHA-256 pinned
+qa/gb_gba_synctest.sh build-mac                                                     # headless, muted GB/GBC/GBA SyncTest
+```
+
+`retrorun` no longer hard-codes `\` when it builds the `.srm`, `.state`, `.png`, `.json` and screenshot paths (`plat::kSep`). The QA script is
+not registered in CTest yet: add `add_test(NAME gb_gba_synctest COMMAND bash ${CMAKE_SOURCE_DIR}/qa/gb_gba_synctest.sh ${CMAKE_BINARY_DIR})`
+under `if(APPLE)` with `SKIP_RETURN_CODE 77`.

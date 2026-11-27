@@ -78,12 +78,26 @@ target_include_directories(m64p_api INTERFACE ${m64p_core_SOURCE_DIR}/src/api)
 # macOS: build libmupen64plus.dylib from the fetched 2.6.0 source (docs/MACOS.md, "N64 on macOS"). Same file list as
 # projects/unix/Makefile with OS=OSX, CPU=ARM64: NO_ASM (the 2.6.0 Makefile disables assembly on Apple Silicon, so there is no
 # dynarec: R4300Emulator=2 falls back to the cached interpreter), no on-screen display (M64P_OSD needs OGLFT + FreeType; RetroHub draws
-# its own OSD), no netplay. Needs libpng for screenshots (brew install libpng); without it the target is skipped.
+# its own OSD), no netplay. libpng (screenshots) is built from a pinned source tarball, see below.
 # The plugins (video / audio / rsp) are NOT built here: see the doc.
 if(APPLE)
-    find_package(PNG QUIET)
+    # libpng 1.6.44 built from source and linked STATIC into the dylib (the Homebrew one is not redistributable); zlib is the macOS
+    # system libz (always present, linked dynamically). So libmupen64plus.dylib depends on system libraries + the shared SDL2 only.
     find_package(ZLIB QUIET)
-    if(PNG_FOUND AND ZLIB_FOUND)
+    if(ZLIB_FOUND)
+        FetchContent_Declare(m64p_libpng
+            URL https://github.com/pnggroup/libpng/archive/refs/tags/v1.6.44.tar.gz
+            URL_HASH SHA256=0ef5b633d0c65f780c4fced27ff832998e71478c13b45dfb6e94f23a82f64f7c
+            DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+        set(PNG_SHARED OFF CACHE BOOL "" FORCE)
+        set(PNG_STATIC ON CACHE BOOL "" FORCE)
+        set(PNG_TESTS OFF CACHE BOOL "" FORCE)
+        set(PNG_TOOLS OFF CACHE BOOL "" FORCE)
+        set(PNG_FRAMEWORK OFF CACHE BOOL "" FORCE)
+        set(PNG_EXECUTABLES OFF CACHE BOOL "" FORCE)
+        set(PNG_BUILD_ZLIB OFF CACHE BOOL "" FORCE)
+        FetchContent_MakeAvailable(m64p_libpng)
+        set_target_properties(png_static PROPERTIES POSITION_INDEPENDENT_CODE ON)
         set(_m "${m64p_core_SOURCE_DIR}/src")
         set(_m64p_srcs
             api/callbacks.c api/common.c api/config.c api/debugger.c api/frontend.c api/vidext.c
@@ -109,13 +123,13 @@ if(APPLE)
             C_VISIBILITY_PRESET hidden POSITION_INDEPENDENT_CODE ON BUILD_WITH_INSTALL_RPATH ON INSTALL_RPATH "@loader_path/..")
         target_compile_definitions(mupen64plus_core PRIVATE NO_ASM M64P_PARALLEL NOCRYPT NOUNCRYPT)
         target_compile_options(mupen64plus_core PRIVATE -fno-strict-aliasing -w)
-        target_include_directories(mupen64plus_core PRIVATE ${_m} ${_m}/asm_defines ${_sub}/md5 ${_sub}/xxhash ${_sub}/minizip ${PNG_INCLUDE_DIRS})
-        target_link_libraries(mupen64plus_core PRIVATE SDL2::SDL2 ZLIB::ZLIB ${PNG_LIBRARIES} "-framework CoreFoundation" "-framework OpenGL")
+        target_include_directories(mupen64plus_core PRIVATE ${_m} ${_m}/asm_defines ${_sub}/md5 ${_sub}/xxhash ${_sub}/minizip)
+        target_link_libraries(mupen64plus_core PRIVATE SDL2::SDL2 ZLIB::ZLIB png_static "-framework CoreFoundation" "-framework OpenGL")
         # the core reads mupen64plus.ini / mupencheat.txt from the data path RetroHub gives it (= the emu dir, same as the Windows layout)
         add_custom_command(TARGET mupen64plus_core POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_directory ${m64p_core_SOURCE_DIR}/data ${CMAKE_BINARY_DIR}/bin/emu)
     else()
-        message(STATUS "libmupen64plus.dylib target skipped: libpng / zlib not found (brew install libpng)")
+        message(STATUS "libmupen64plus.dylib target skipped: system zlib not found")
     endif()
 endif()
 
@@ -167,6 +181,10 @@ add_test(NAME plat_crypto_test COMMAND plat_crypto_test)   # plat_crypto: MD5/SH
 if(APPLE)
     add_test(NAME plat_http_test COMMAND plat_http_test)   # plat_http: NSURLSession HTTP + WebSocket against a loopback server
     add_test(NAME plat_proc_test COMMAND plat_proc_test)   # plat_proc: posix_spawn args/cwd/env/exit codes, kill_tree, libproc lookups
+endif()
+if(APPLE)   # bash twin of qa/gb_gba_synctest.ps1 (needs scripts/fetch-cores.sh first; exits 77 = skipped without the cores)
+    add_test(NAME gb_gba_synctest COMMAND bash ${CMAKE_SOURCE_DIR}/qa/gb_gba_synctest.sh ${CMAKE_BINARY_DIR})
+    set_tests_properties(gb_gba_synctest PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600 ENVIRONMENT "RETROHUB_QA=1;RETRORUN_MUTE=1")
 endif()
 add_test(NAME runner_ctl_test COMMAND runner_ctl_test)   # hub<->runner control file, ack, slot/shot paths
 add_test(NAME cheevos_test COMMAND cheevos_test)   # RetroAchievements: config/cache, hardcore rules, mocked login + rc_client session (no network, no RA account)
