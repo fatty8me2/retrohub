@@ -8,6 +8,7 @@
 #include "../common/plat/plat.h"
 
 #include <cstdio>
+#include <vector>
 #include <cstdlib>
 #include <chrono>
 #include <cstring>
@@ -243,13 +244,24 @@ static bool run_helper(const std::wstring& exe, const fs::path& dir, const wchar
     return w == WAIT_OBJECT_0;
 }
 
-static void test_child_crash(const std::wstring& helper, const wchar_t* mode, const char* expect_name, DWORD* exit_code = nullptr) {
-    fs::path d = fresh(expect_name);
+/* attempts > 1 is for the stack-overflow mode only: how much stack the OS leaves the filter to run on after an overflow depends on the
+ * Windows build / runner (CI saw the exit code right but no report on one run, and a pass on the same code on another). A child that
+ * dies correctly but leaves no report is retried; every attempt still has to end with the crash exit code, and the report must
+ * appear with all the content checks below in at least one attempt. */
+static void test_child_crash(const std::wstring& helper, const wchar_t* mode, const char* expect_name, DWORD* exit_code = nullptr, int attempts = 1) {
+    fs::path d;
     DWORD code = 0;
-    CHECK(run_helper(helper, d, mode, &code));
+    std::vector<std::string> reports;
+    for (int a = 1; a <= attempts; ++a) {
+        d = fresh(expect_name);
+        code = 0;
+        CHECK(run_helper(helper, d, mode, &code));
+        CHECK(code != 0 && code != 3 && code != 99);
+        reports = crashrep::list_reports(dir8(d));
+        if (reports.size() == 1) break;
+        if (a < attempts) std::printf("--- %ls: attempt %d left %zu reports (exit 0x%lx), retrying\n", mode, a, reports.size(), (unsigned long)code);
+    }
     if (exit_code) *exit_code = code;
-    CHECK(code != 0 && code != 3 && code != 99);
-    auto reports = crashrep::list_reports(dir8(d));
     CHECK(reports.size() == 1);
     if (reports.size() != 1) return;
     const std::string r = slurp(d / fs::u8path(reports[0]));
@@ -292,7 +304,7 @@ int main(int argc, char** argv) {
         }
         test_child_crash(helper, L"terminate", "C++ exception");        // uncaught throw: the unhandled-exception filter sees it
         test_child_crash(helper, L"terminate-call", "STD_TERMINATE");   // std::terminate() / abort(): the terminate handler
-        test_child_crash(helper, L"overflow", "STACK_OVERFLOW");
+        test_child_crash(helper, L"overflow", "STACK_OVERFLOW", nullptr, 3);
         /* std::set_terminate only covers the thread that called it (the UCRT keeps the handler per thread), so a worker thread's
          * uncaught exception ends in abort(): the SIGABRT handler must still write the report. */
         test_child_crash(helper, L"thread-throw", "ABORT");
