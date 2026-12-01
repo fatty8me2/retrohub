@@ -1,6 +1,16 @@
 {
   "versions": [
     {
+      "version": "1.46.4",
+      "date": "2026-11-30",
+      "title": "Under the hood: groundwork for a Mac version",
+      "new": [],
+      "improved": [
+        "A large internal rework of networking, file handling, process launching and security code so RetroHub can also run on Mac. Windows works the same as before"
+      ],
+      "fixed": []
+    },
+    {
       "version": "1.46.3",
       "date": "2026-11-22",
       "title": "Twilight Princess HD fixes",
