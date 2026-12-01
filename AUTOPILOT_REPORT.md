@@ -9,6 +9,7 @@ Branch: `autopilot/2026-12-01-1451` (from 53d54dec84). Run on macOS (arm64): Win
 ## Fixed
 - (low, macOS) The invite socket is now owner-only before it starts accepting connections, not just after (src/hub/invite.cpp).
 - (low) qa_gamepack printed hard-coded zeros instead of real values when an install failed.
+- (low) WebSocket client: a single reassembled message is capped at 32 MB and the text queue at 8,192 messages (binary already was), so a broken server can't grow memory without limit (src/net/ws.cpp).
 
 ## Improved
 - "Add your game folders" card now names every supported console, not just 6 (Library home).
@@ -21,13 +22,19 @@ Branch: `autopilot/2026-12-01-1451` (from 53d54dec84). Run on macOS (arm64): Win
 - Measured, no change needed: hub UI costs 0.2-1.8 ms/frame with 3,000 games (home, grid, list, search, desk; HUB_FPS_REPORT with HUB_IDLE_SIM=noraster).
 
 ## Fell short
-- None
+- AddressSanitizer/UBSan run of the tests on macOS: the tests link through `swiftc`, which I couldn't get to accept the sanitizer runtime in the time box (details below).
+- Two flaky tests seen by workers (hub_party_test, scancancel_test) under heavy load; I could not reproduce them (4 full parallel runs + 40 repeats passed). Left on the backlog.
 
 ## Needs your review
-- None
+- `src/net/ws.cpp`: the Windows receive branch was changed but could only be read, not compiled, on this Mac. Run Windows CI before merging.
+- `src/common/library.cpp` scan cache: a scan that changes nothing no longer writes `library_cache.json`. Covered by a new test in hublibrary_test; worth one real rescan of your own library.
+- Audits that found nothing serious: `retrohub://` URL handling (every URL field is whitelisted, nothing reaches a shell or a path), the JSON parser and UDP/STUN parsing (depth-limited, bounds-checked), and the save vault sync (conflicts and suspicious overwrites are backed up to `_conflicts`). Suspicions from those audits are on the backlog.
 
 ## Next ideas
-- None
+- Decide on the 3 "needs decision" items below (truncated save backup threshold, prompt before link joins, Windows URL argv handling).
+- Save vault on case-sensitive APFS (macOS) silently skips one of two files differing only in case.
+- Get a sanitizer build working (Windows `/fsanitize=address` in CI, or link the C++ tests with clang++ on macOS).
+- Chase the load-dependent flakes in hub_party_test / scancancel_test.
 
 ## How to build and test (macOS)
 
@@ -48,4 +55,6 @@ ctest --test-dir build -LE "online|gui" -j 10 --timeout 300 --output-on-failure
   Windows CI (MSVC `/fsanitize=address`) or by making the C++-only tests link with clang++.
 
 ## Needs your decision
-- None yet
+- **Save sync, truncated file wins without backup** (medium): a smaller-but-newer file from the sync folder (e.g. a half-synced cloud copy) replaces the vault save with no `_conflicts` copy. Adding "smaller than before" to the backup rule is easy, but save states change size all the time, so it needs a threshold you choose (e.g. only battery saves, or only a >50% shrink). Not changed.
+- **retrohub://join/<code> from any web page joins without a prompt** (low): one-click join may be intentional. Option: a confirm toast for link-originated joins. Not changed.
+- **Windows URL handler scans every argv for --play/--join** (low): only exploitable if a browser passes an unescaped quote. Option: register `--url "%1"` and ignore other flags with it. Not changed (needs Windows testing).
