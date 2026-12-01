@@ -116,19 +116,28 @@ std::string stable_id(const cheats::Cheat& c, std::map<std::string, int>* seen) 
 }
 
 /* The database list for one game, computed once (lists can have 12 000 entries). Masters + Popular lead and count as featured. */
-/* GameCube: the disc's version byte (header 0x07) picks Dolphin's per-revision code list. Plain / WIA / RVZ / CISO discs; -1 otherwise. */
+/* GameCube / Wii: the disc's version byte (header 0x07) picks Dolphin's per-revision code list. Plain / WIA / RVZ / CISO discs,
+ * and Wii WBFS (version byte at (1 << hd_shift) + 7, just past the partition header); -1 otherwise. */
 int gc_disc_revision(const hub::GameEntry& e) {
     std::string p = launch_path_for(e);
     if (p.empty()) return -1;
     std::string ext = p.size() > 4 ? p.substr(p.size() - 4) : p;
     for (auto& c : ext) c = (char)std::tolower((unsigned char)c);
-    long off = ext == ".iso" || ext == ".gcm" ? 7 : ext == ".rvz" || ext == ".wia" ? 0x58 + 7 : ext == "ciso" ? 0x8000 + 7 : -1;
-    if (off < 0) return -1;
+    std::string ext5 = p.size() > 5 ? p.substr(p.size() - 5) : p;
+    for (auto& c : ext5) c = (char)std::tolower((unsigned char)c);
     FILE* f = nullptr;
     if (!(f = plat::fopen_path(std::filesystem::u8path(p), "rb"))) return -1;
     unsigned char b = 0;
     int r = -1;
-    if (std::fseek(f, off, SEEK_SET) == 0 && std::fread(&b, 1, 1, f) == 1) r = b;
+    if (ext5 == ".wbfs") {   // WBFS: "WBFS" magic, header shift 9..16, revision byte at (1 << shift) + 7
+        unsigned char h[9];
+        if (std::fread(h, 1, 9, f) == 9 && h[0] == 'W' && h[1] == 'B' && h[2] == 'F' && h[3] == 'S' &&
+            h[8] >= 9 && h[8] <= 16 && std::fseek(f, (1L << h[8]) + 7, SEEK_SET) == 0 && std::fread(&b, 1, 1, f) == 1)
+            r = b;
+    } else {
+        long off = ext == ".iso" || ext == ".gcm" ? 7 : ext == ".rvz" || ext == ".wia" ? 0x58 + 7 : ext == "ciso" ? 0x8000 + 7 : -1;
+        if (off >= 0 && std::fseek(f, off, SEEK_SET) == 0 && std::fread(&b, 1, 1, f) == 1) r = b;
+    }
     std::fclose(f);
     return r;
 }
@@ -138,7 +147,7 @@ const std::vector<cheatstore::DbItem>& db_items(const hub::GameEntry& e0) {
     auto it = cache.find(e0.key);
     if (it != cache.end()) return it->second;
     hub::GameEntry e = e0;
-    if (e.system == hub::System::GC) e.gc_rev = gc_disc_revision(e);
+    if (e.system == hub::System::GC || e.system == hub::System::Wii) e.gc_rev = gc_disc_revision(e);
     std::vector<cheatstore::DbItem> v;
     size_t prefix = 0;
     std::vector<cheats::Cheat> all = hub::cheats_for(e, &prefix);
@@ -359,7 +368,7 @@ bool cheats_supported(const hub::GameEntry& e) {
     if (is_native(e) || is_kanto(e)) return false;
     return e.system == hub::System::N64 || e.system == hub::System::GBA || e.system == hub::System::GB || e.system == hub::System::GBC ||
            e.system == hub::System::NDS || e.system == hub::System::PS1 || e.system == hub::System::NES || e.system == hub::System::SNES ||   // DS / PS1: libretro retro_cheat_set through retrorun
-           e.system == hub::System::GC;                                      // GameCube: Dolphin GameSettings ini, written at launch
+           e.system == hub::System::GC || e.system == hub::System::Wii;      // GameCube / Wii: Dolphin GameSettings ini, written at launch
 }
 
 int cheats_enabled_count(const hub::GameEntry& e) {
@@ -422,7 +431,7 @@ void cheats_pad_watch() {
  * list Dolphin NetPlay's code sync sends), so every PC holds identical codes. RetroHub's old entries are always removed first,
  * so turning a cheat off (or all of them) cleans the file. Returns the number of codes written (-1: error, logged). */
 int cheats_apply_dolphin(const hub::GameEntry& e, const std::string& user_dir, bool online, bool is_host_, const std::string* launch_body) {
-    if (e.system != hub::System::GC) return 0;
+    if (e.system != hub::System::GC && e.system != hub::System::Wii) return 0;
     std::string id = e.serial;
     if (id.empty()) if (const hub::GameInfo* g = hub::find_game(e.catalog_id)) if (!g->serials.empty()) id = g->serials[0];
     if (id.empty()) return 0;
@@ -460,7 +469,7 @@ int cheats_apply_dolphin(const hub::GameEntry& e, const std::string& user_dir, b
 /* " --cheats <file>" for the runner. Offline: always (the runner live-reloads the file). Online: only when cheats are on,
  * from the host's list (guest: from the launch message); the runner does not take live changes then. */
 std::string cheats_launch_args(const hub::GameEntry& e, bool online, bool is_host_, const std::string* launch_body) {
-    if (!cheats_supported(e) || e.system == hub::System::GC || (online && e.system == hub::System::NDS)) return "";   // GC: see cheats_apply_dolphin
+    if (!cheats_supported(e) || e.system == hub::System::GC || e.system == hub::System::Wii || (online && e.system == hub::System::NDS)) return "";   // GC / Wii: see cheats_apply_dolphin
     std::string path = run_file(e.key), err;
     if (!online) {
         write_run(e);
@@ -638,7 +647,7 @@ void draw_cheats_modal() {
         ImGui::PushStyleColor(ImGuiCol_Text, ui::WARN);
         ImGui::TextWrapped("Online game running: cheats are fixed for this match.");
         ImGui::PopStyleColor();
-    } else if (A.proc && A.run.key == e.key && e.system == hub::System::GC) {
+    } else if (A.proc && A.run.key == e.key && (e.system == hub::System::GC || e.system == hub::System::Wii)) {
         ImGui::PushStyleColor(ImGuiCol_Text, ui::WARN);
         ImGui::TextWrapped("Dolphin can't change cheats mid-game: your changes apply the next time you start the game.");
         ImGui::PopStyleColor();
@@ -646,8 +655,8 @@ void draw_cheats_modal() {
         ImGui::PushStyleColor(ImGuiCol_Text, ui::GOOD);
         ImGui::TextWrapped("Game running: changes apply right away.");
         ImGui::PopStyleColor();
-    } else if (e.system == hub::System::GC) {
-        text_wrapped_disabled("GameCube cheats are loaded by Dolphin when the game starts. Gecko and Action Replay codes both work.");   // wraps in a narrow dialog
+    } else if (e.system == hub::System::GC || e.system == hub::System::Wii) {
+        text_wrapped_disabled("GameCube and Wii cheats are loaded by Dolphin when the game starts. Gecko and Action Replay codes both work.");   // wraps in a narrow dialog
     } else {
         if (A.pad_mode) text_wrapped_disabled(std::string("In a game, hold ") + hubglyph::label(ui::pad_kind, "View") + " and press " + hubglyph::label(ui::pad_kind, "Y") + " to open this again.");
     }
@@ -760,7 +769,7 @@ void draw_cheats_modal() {
     } else if (g_add) {
         ImGui::BeginChild("##cheat_add", ImVec2(0, ImGui::GetContentRegionAvail().y - foot_h), ImGuiChildFlags_NavFlattened);
         group_title("Add custom code", -1);
-        text_wrapped_disabled(e.system == hub::System::GC ? "Paste Gecko or Action Replay codes (8 + 8 hex digits, or XXXX-XXXX-XXXXX). One line per code line."
+        text_wrapped_disabled(e.system == hub::System::GC || e.system == hub::System::Wii ? "Paste Gecko or Action Replay codes (8 + 8 hex digits, or XXXX-XXXX-XXXXX). One line per code line."
                                                           : "Paste GameShark, Action Replay, CodeBreaker or Game Genie codes. One code per line. The format is detected for you.");
         ImGui::Dummy(ImVec2(0, sp(0.5f)));
         ImGui::TextDisabled("Name");

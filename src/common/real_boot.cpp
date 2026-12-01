@@ -308,7 +308,7 @@ bool decode_sound(const std::string& path, int rate, std::vector<float>* stereo)
 
 std::vector<System> custom_sounds_present(const std::string& dir) {
     std::vector<System> v;
-    for (System s : {System::N64, System::NES, System::SNES, System::GB, System::GBC, System::GBA, System::NDS, System::N3DS, System::GC, System::WiiU, System::PS1, System::PS2})
+    for (System s : {System::N64, System::NES, System::SNES, System::GB, System::GBC, System::GBA, System::NDS, System::N3DS, System::GC, System::Wii, System::WiiU, System::PS1, System::PS2})
         if (!custom_sound_path(dir, s).empty()) v.push_back(s);
     return v;
 }

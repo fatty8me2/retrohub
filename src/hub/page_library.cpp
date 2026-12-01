@@ -349,7 +349,7 @@ void empty_library_state() {
     struct Sy { const char* label; const char* con; };   // con: a console id (library.h)
     static const Sy sys[] = {{"N64", "n64"}, {"GameCube", "gc"}, {"GBA", "gba"}, {"GBC", "gbc"}, {"Game Boy", "gb"},
                             {"Nintendo DS", "nds"},
-                            {"3DS", "3ds"}, {"Wii U", "wiiu"}, {"PS2", "ps2"}, {"PSP", "psp"}, {"Switch", "switch"}, {"Switch 2", "switch2"},
+                            {"3DS", "3ds"}, {"Wii", "wii"}, {"Wii U", "wiiu"}, {"PS2", "ps2"}, {"PSP", "psp"}, {"Switch", "switch"}, {"Switch 2", "switch2"},
                             {"NES", "nes"}, {"SNES", "snes"}};
     const int n_sys = (int)(sizeof sys / sizeof sys[0]);
     std::vector<std::pair<int, float>> sys_rows;   // (first pill of the next row, this row's width)
@@ -695,7 +695,7 @@ void selected_bar(const hub::GameEntry& e) {
  * out (it has its own console tabs); the Cases menu overlay shows this row. */
 void library_filter_chips() {
     struct Chip { const char* label; const char* sys; };
-    static const Chip chips[] = {{"All", ""}, {"N64", "n64"}, {"GameCube", "gc"}, {"PlayStation", "ps1"}, {"Wii U", "wiiu"}, {"3DS", "3ds"},
+    static const Chip chips[] = {{"All", ""}, {"N64", "n64"}, {"GameCube", "gc"}, {"PlayStation", "ps1"}, {"Wii", "wii"}, {"Wii U", "wiiu"}, {"3DS", "3ds"},
                                 {"Nintendo DS", "nds"}, {"PS2", "ps2"}, {"PSP", "psp"}, {"Switch", "switch"}, {"Switch 2", "switch2"}, {"NES", "nes"}, {"SNES", "snes"}, {"GBA", "gba"}, {"GBC", "gbc"}, {"Game Boy", "gb"}};
     std::map<std::string, int>& counts = A.chip_counts;
     /* At big UI sizes the wrapped chip rows alone could fill the page and push the grid out of view: the rows live in a child that is as tall as

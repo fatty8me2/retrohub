@@ -227,10 +227,10 @@ void rebuild_notes() {
     // disc games cannot be hashed cheaply: say so rather than leave them out silently
     int discs = 0;
     for (const hub::GameEntry& e : A.lib)
-        if (e.key != kNativeKey && (e.system == hub::System::PS1 || e.system == hub::System::PS2 || e.system == hub::System::GC || e.system == hub::System::WiiU ||
+        if (e.key != kNativeKey && (e.system == hub::System::PS1 || e.system == hub::System::PS2 || e.system == hub::System::GC || e.system == hub::System::Wii || e.system == hub::System::WiiU ||
                                     e.system == hub::System::N3DS || e.system == hub::System::PSP)) ++discs;
     if (discs > 0 && V.ever_checked)
-        V.summary += (V.summary.empty() ? "" : "  ") + std::string("Not checked: ") + plural(discs, "disc game", "disc games") + " (PlayStation, GameCube, Wii U, 3DS, PSP).";
+        V.summary += (V.summary.empty() ? "" : "  ") + std::string("Not checked: ") + plural(discs, "disc game", "disc games") + " (PlayStation, GameCube, Wii, Wii U, 3DS, PSP).";
     V.cartridges = (int)candidates().size();
 }
 

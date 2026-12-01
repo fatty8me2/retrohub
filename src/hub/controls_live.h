@@ -24,6 +24,7 @@ inline Mode mode_for(bool game_running, bool builtin_ctl) { return !game_running
 inline const char* emulator_name(hub::System s) {
     switch (s) {
         case hub::System::GC: return "Dolphin";
+        case hub::System::Wii: return "Dolphin";
         case hub::System::WiiU: return "Cemu";
         case hub::System::N3DS: return "Azahar";
         case hub::System::PS2: return "PCSX2";

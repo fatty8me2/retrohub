@@ -16,7 +16,7 @@ inline Media media_for(hub::System s) {
         case hub::System::GB: case hub::System::GBC: case hub::System::GBA: return Media::SmallCart;
         case hub::System::NDS: case hub::System::N3DS: return Media::Card;
         case hub::System::GC: return Media::MiniDisc;
-        case hub::System::PS1: case hub::System::PS2: case hub::System::WiiU: return Media::Disc;
+        case hub::System::PS1: case hub::System::PS2: case hub::System::Wii: case hub::System::WiiU: return Media::Disc;
         case hub::System::PSP: return Media::Umd;
         case hub::System::Switch: return Media::Card;
         default: return Media::None;
@@ -56,6 +56,7 @@ inline Geo geo_for(hub::System s) {
         case S::PS2:   return {Insert::Tray, 0.50f, -7, 93, 150, 0, 0.52f, 0, 1.0f, 0.66f};
         case S::PSP:   return {Insert::Behind, 0.60f, 0, -80, 110, 0, 1.f, 0, 0.92f, 0.66f};   // UMD drops into the rear door housing (like the GBA cart)
         case S::Switch: return {Insert::Behind, 0.80f, 0, -78, 110, 0, 1.f, 0, 0.92f, 0.66f};   // game card drops into the top slot (like the GBA cart)
+        case S::Wii:   return {Insert::Front, 0.55f, 54, 46, 120, 37, 0.14f, 0, 1.0f, 0.66f};
         case S::WiiU:  return {Insert::Front, 0.55f, 54, 46, 120, 37, 0.14f, 0, 1.0f, 0.66f};
         case S::N64: default: return {Insert::Slot, 0.56f, 0, -32, 120, -8, 1.f, 0, 1.0f, 0.68f};   // cart is ~28% of the console width
     }

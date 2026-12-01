@@ -26,6 +26,11 @@ std::string n3ds_sd_root(const std::string& azahar_user_dir);
 
 std::string wiiu_save_rel(uint64_t title_id);   // "usr/save/00050000/1019e500"
 
+/* ---- Wii (Dolphin): <User>\Wii\title\00010000\<lo>\data ---- */
+
+std::string wii_title_id_lo(const std::string& serial);  // first 4 uppercase ASCII alnum chars of a Wii disc serial as 8 lowercase hex digits ("RMGE01" -> "524d4745"), "" if invalid
+std::string wii_save_rel(const std::string& serial);     // "title/00010000/<lo>/data", "" when wii_title_id_lo(serial) is empty
+
 /* Where an existing Cemu install keeps its data. Follows Cemu's own rules (src/gui/wxgui/CemuApp.cpp):
  *   <exe dir>\portable\ exists        -> user data = that folder (portable)
  *   else <exe dir>\settings.xml       -> user data = exe dir (legacy portable)

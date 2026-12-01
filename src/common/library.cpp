@@ -780,29 +780,32 @@ bool id_gb(const fs::path& p, const fs::path& name, uint64_t size, GameEntry* e)
     return true;
 }
 
-/* 0x440-byte (or more) GC disc header -> entry. */
+/* 0x440-byte (or more) GC / Wii disc header -> entry. The Wii disc header has the same layout as the GameCube's; only the magic
+ * differs (GC: 0xC2339F3D at 0x1C, Wii: 0x5D1C9EA3 at 0x18). */
 bool gc_from_header(const uint8_t* h, size_t n, const fs::path& p, GameEntry* e) {
     if (n < 0x80) return false;
-    if (be32(h + 0x1C) != 0xC2339F3Du) return false;
+    const bool gc  = be32(h + 0x1C) == 0xC2339F3Du;
+    const bool wii = be32(h + 0x18) == 0x5D1C9EA3u;
+    if (!gc && !wii) return false;
     for (int i = 0; i < 6; ++i)
         if (!is_alnum((char)h[i])) return false;
     std::string id((const char*)h, 6);
     int disc = h[6];
-    e->system = System::GC;
+    e->system = wii ? System::Wii : System::GC;
     e->serial = id;
-    e->key = "gc:" + sanitize_key(id) + "-" + std::to_string(disc);
+    e->key = std::string(wii ? "wii:" : "gc:") + sanitize_key(id) + "-" + std::to_string(disc);
     size_t tl = std::min<size_t>(n > 0x20 ? n - 0x20 : 0, 0x3E0);
     e->title = pretty_title(header_text(h + 0x20, tl), p);
-    if (const GameInfo* gi = find_game_for("gc", id, std::string())) { e->catalog_id = gi->id; }   // loose discs are catalog games too (online needs it)
+    if (const GameInfo* gi = find_game_for(wii ? "wii" : "gc", id, std::string())) { e->catalog_id = gi->id; }   // loose discs are catalog games too (online needs it)
     return true;
 }
 
 /* key_p: the file itself (KEYS NEVER CHANGE: they hold saves, favourites, play time); title_p: where the display title comes from (may be the folder). */
-bool id_gc_filename_only(const fs::path& key_p, const fs::path& title_p, GameEntry* e) {
-    e->system = System::GC;
+bool id_gc_filename_only(const fs::path& key_p, const fs::path& title_p, GameEntry* e, System sys = System::GC) {
+    e->system = sys;
     e->serial.clear();
     std::string stem = sanitize_key(title_from_filename(key_p));
-    e->key = "gc:file-" + stem;
+    e->key = std::string(sys == System::Wii ? "wii:file-" : "gc:file-") + stem;
     e->title = title_from_filename(title_p);
     return true;
 }
@@ -823,8 +826,9 @@ bool id_gc(const fs::path& p, const std::string& ext, uint64_t size, GameEntry* 
         bool rvz = std::memcmp(h.data(), "RVZ\x01", 4) == 0;
         if (!wia && !rvz) return false;
         uint32_t disc_type = be32(h.data() + 0x48);
-        if (disc_type != 1) return false;  // 1 = GameCube, 2 = Wii
-        return gc_from_header(h.data() + 0x58, 0x80, nm, e);
+        if (disc_type != 1 && disc_type != 2) return false;  // 1 = GameCube, 2 = Wii
+        if (!gc_from_header(h.data() + 0x58, 0x80, nm, e)) return false;
+        return e->system == (disc_type == 2 ? System::Wii : System::GC);   // the container and the disc header must agree
     }
     if (ext == ".ciso") {
         if (!read_at(p, 0, 0x8008, &h)) return false;
@@ -838,21 +842,24 @@ bool id_gc(const fs::path& p, const std::string& ext, uint64_t size, GameEntry* 
     if (ext == ".gcz") {
         if (!read_at(p, 0, 32, &h)) return false;
         if (le32(h.data()) != 0xB10BC001u) return false;
+        uint32_t sub_type = le32(h.data() + 4);   // 0 = GameCube, 1 = Wii
+        if (sub_type > 1) return false;
+        System gcz_sys = (sub_type == 1) ? System::Wii : System::GC;
         uint64_t comp_size = le64(h.data() + 8);
         uint64_t data_size = le64(h.data() + 16);
         uint32_t block_size = le32(h.data() + 24);
         uint32_t num_blocks = le32(h.data() + 28);
-        if (num_blocks == 0 || block_size == 0 || data_size < kGcHeader) return id_gc_filename_only(p, nm, e);
+        if (num_blocks == 0 || block_size == 0 || data_size < kGcHeader) return id_gc_filename_only(p, nm, e, gcz_sys);
         std::vector<uint8_t> ptr;
-        if (!read_at(p, 32, num_blocks > 1 ? 16 : 8, &ptr)) return id_gc_filename_only(p, nm, e);
+        if (!read_at(p, 32, num_blocks > 1 ? 16 : 8, &ptr)) return id_gc_filename_only(p, nm, e, gcz_sys);
         uint64_t p0 = le64(ptr.data());
         bool raw = (p0 >> 63) != 0;
         p0 &= ~(1ull << 63);
         uint64_t p1 = num_blocks > 1 ? (le64(ptr.data() + 8) & ~(1ull << 63)) : comp_size;
-        if (p1 <= p0 || p1 - p0 > (1u << 20)) return id_gc_filename_only(p, nm, e);
+        if (p1 <= p0 || p1 - p0 > (1u << 20)) return id_gc_filename_only(p, nm, e, gcz_sys);
         uint64_t data_start = 32 + 12ull * num_blocks;
         std::vector<uint8_t> comp;
-        if (!read_at(p, data_start + p0, (size_t)(p1 - p0), &comp)) return id_gc_filename_only(p, nm, e);
+        if (!read_at(p, data_start + p0, (size_t)(p1 - p0), &comp)) return id_gc_filename_only(p, nm, e, gcz_sys);
         std::vector<uint8_t> disc(kGcHeader, 0);
         size_t got = 0;
         if (raw) {
@@ -862,7 +869,19 @@ bool id_gc(const fs::path& p, const std::string& ext, uint64_t size, GameEntry* 
             got = inflate_prefix(comp.data() + 2, comp.size() - 2, disc.data(), disc.size());  // skip zlib header
         }
         if (got >= 0x80 && gc_from_header(disc.data(), got, nm, e)) return true;
-        return id_gc_filename_only(p, nm, e);
+        return id_gc_filename_only(p, nm, e, gcz_sys);
+    }
+    if (ext == ".wbfs") {
+        /* WBFS container: "WBFS" magic, version, then the block (sector) size shift at 0x08. The disc header sits at the start of
+         * partition 1, one block in (typically 0x200). */
+        if (!read_at(p, 0, 12, &h)) return false;
+        if (std::memcmp(h.data(), "WBFS", 4) != 0) return false;
+        uint8_t hd_shift = h[8];   // sector size 512..65536
+        if (hd_shift < 9 || hd_shift > 16) return false;
+        uint64_t hdr_off = 1ull << hd_shift;
+        std::vector<uint8_t> d;
+        if (!read_at(p, hdr_off, 0x100, &d)) return false;
+        return gc_from_header(d.data(), d.size(), nm, e) && e->system == System::Wii;
     }
     return false;
 }
@@ -1066,6 +1085,7 @@ const char* system_name(System s) {
     case System::SNES: return "Super Nintendo";
     case System::PSP: return "PlayStation Portable";
     case System::Switch: return "Nintendo Switch";
+    case System::Wii: return "Wii";
     default:          return "Unknown";
     }
 }
@@ -1086,6 +1106,7 @@ const char* system_short(System s) {
     case System::SNES: return "snes";
     case System::PSP: return "psp";
     case System::Switch: return "switch";
+    case System::Wii: return "wii";
     default:          return "";
     }
 }
@@ -1106,6 +1127,7 @@ System system_from_short(const std::string& s) {
     if (l == "snes") return System::SNES;
     if (l == "psp") return System::PSP;
     if (l == "switch") return System::Switch;
+    if (l == "wii") return System::Wii;
     return System::Unknown;
 }
 
@@ -1403,7 +1425,7 @@ std::vector<ArchiveEntry> parse_tar_listing(const std::string& text) {
 namespace {
 
 bool is_gc_image_ext(const std::string& ext) {
-    return ext == ".iso" || ext == ".gcm" || ext == ".rvz" || ext == ".ciso" || ext == ".gcz" || ext == ".wia";
+    return ext == ".iso" || ext == ".gcm" || ext == ".rvz" || ext == ".ciso" || ext == ".gcz" || ext == ".wia" || ext == ".wbfs";
 }
 
 #if RH_WIN
@@ -1782,7 +1804,7 @@ bool find_gc_entry(const std::vector<ArchiveEntry>& l, ArchiveEntry* out, int mo
 const char* const kTruncatedMsg = "this archive is incomplete (its end is missing, so a copy or download did not finish). Copy or download it again";
 
 int entry_mode(System s) { return s == System::PSP ? 4 : s == System::N3DS ? 3 : s == System::WiiU ? 2 :s == System::PS2 ? 1 : 0; }
-fs::path gc_unpack_dir(const GameEntry& e) { return lib_dir() / L"rom-cache" / (e.system == System::N3DS ? L"3ds" : e.system == System::WiiU ? L"wiiu" : e.system == System::PS2 ? L"ps2" : e.system == System::PSP ? L"psp" : L"gc") / utf8_path(sanitize_key(e.key)); }
+fs::path gc_unpack_dir(const GameEntry& e) { return lib_dir() / L"rom-cache" / (e.system == System::N3DS ? L"3ds" : e.system == System::WiiU ? L"wiiu" : e.system == System::PS2 ? L"ps2" : e.system == System::PSP ? L"psp" : e.system == System::Wii ? L"wii" : L"gc") / utf8_path(sanitize_key(e.key)); }
 
 } // namespace
 
@@ -1842,7 +1864,7 @@ static bool id_gc_archive(const fs::path& arch, GameEntry* e) {
     bool ok = false;
     std::string head;
     /* a .gcz keeps its block table (12 bytes per 32 KB block, ~0.5 MB for a full disc) in front of block 0: read that far, the rest is cut off */
-    if (tar_capture(TL("-xOf ") + tar_archive_arg(path_utf8(arch)) + TL(" ") + tar_member_arg(ent.name), inner_ext == ".gcz" ? (2u << 20) : 0x9000, 60000, &head) && head.size() >= 0x440) {
+    if (tar_capture(TL("-xOf ") + tar_archive_arg(path_utf8(arch)) + TL(" ") + tar_member_arg(ent.name), inner_ext == ".gcz" ? (2u << 20) : inner_ext == ".wbfs" ? 0x10100 : 0x9000, 60000, &head) && head.size() >= 0x440) {
         static std::atomic<unsigned> seq{0};
         fs::path probe_dir = lib_dir() / L"rom-cache" / L"_probe";
         std::error_code ec;
@@ -1865,7 +1887,7 @@ static bool id_gc_archive(const fs::path& arch, GameEntry* e) {
         g.serial = serial;
         g.key = "gc:" + sanitize_key(serial) + "-0";
     }
-    if (const GameInfo* gi = find_game_for("gc", g.serial, std::string())) { g.catalog_id = gi->id; g.title = gi->title; }
+    if (const GameInfo* gi = find_game_for(system_short(g.system), g.serial, std::string())) { g.catalog_id = gi->id; g.title = gi->title; }
     else {   /* not in the catalog: the archive's name (a pack folder / file name the player knows), else the file inside, else the folder, else the disc header */
         bool generic = false;
         std::string t = container_title(arch, ent.name, &generic);
@@ -2113,7 +2135,7 @@ static std::string archive_stamp_prefix(const GameEntry& e) {
 static bool is_zip_ext(const std::string& path) { return ascii_lower(path_utf8(utf8_path(path).extension())) == ".zip"; }
 /* games whose archive is unpacked by gc_extract (tar.exe): discs, Wii U, and 3DS images in .7z/.rar */
 static bool is_disc_like(const GameEntry& e) {
-    return e.system == System::GC || e.system == System::PS2 || e.system == System::PSP || e.system == System::WiiU || (e.system == System::N3DS && !is_zip_ext(e.path));
+    return e.system == System::GC || e.system == System::Wii || e.system == System::PS2 || e.system == System::PSP || e.system == System::WiiU || (e.system == System::N3DS && !is_zip_ext(e.path));
 }
 
 static std::string gc_extracted_path(const GameEntry& e) {
@@ -2379,7 +2401,7 @@ static std::string archive_extra_games_note(const std::string& path) {
         const std::string x = ascii_lower(path_utf8(utf8_path(a.name).extension()));
         if (x == ".m3u") return std::string();   // a playlist: the discs are one multi-disc game
         const bool game = (is_cart_ext(x) && a.size >= 16 * 1024) || (is_3ds_zip_entry(x) && a.size >= 0x1000) || x == ".wua" || x == ".iso" || x == ".chd" || x == ".cso" || x == ".pbp" ||
-                          x == ".gcm" || x == ".rvz" || x == ".wia" || x == ".ciso" || x == ".gcz";
+                          x == ".gcm" || x == ".rvz" || x == ".wia" || x == ".ciso" || x == ".gcz" || x == ".wbfs";
         if (!game || a.size < 0x1000) continue;
         std::string stem = ascii_lower(path_utf8(utf8_path(a.name).stem())), g;
         for (size_t i = 0; i < stem.size();) {   // drop "(disc 2)", "(disc 2 of 3)", "[cd1]" groups
@@ -2429,7 +2451,7 @@ std::string archive_skip_reason(const std::string& path) {
         if (is_junk_entry(a.name)) continue;
         std::string n = path_utf8(utf8_path(a.name).filename());
         std::string x = ascii_lower(path_utf8(utf8_path(a.name).extension()));
-        if (x == ".chd" || x == ".cso" || x == ".cue" || x == ".iso" || x == ".gcm" || x == ".ciso" || x == ".gcz" || x == ".rvz" || x == ".wia" || x == ".pbp" || x == ".m3u" || x == ".bin" || x == ".img") { if (disc_name.empty() || x == ".cue") disc_name = n; }
+        if (x == ".chd" || x == ".cso" || x == ".cue" || x == ".iso" || x == ".gcm" || x == ".ciso" || x == ".gcz" || x == ".rvz" || x == ".wia" || x == ".wbfs" || x == ".pbp" || x == ".m3u" || x == ".bin" || x == ".img") { if (disc_name.empty() || x == ".cue") disc_name = n; }
         else if (is_cart_ext(x) || is_3ds_zip_entry(x) || x == ".wua") { if (cart_name.empty()) cart_name = n; }
         else if (x == ".rpx") rpx_name = n;
         else if (x == ".wux" || x == ".wud") wii_u_image = true;
@@ -2521,7 +2543,7 @@ static bool identify_rom(const fs::path& p, const fs::path& name_src, GameEntry*
         ok = id_ps1(p, ext, &e, name_src);
         if (!ok) { e = GameEntry(); ok = ext != ".m3u" && ext != ".pbp" && id_ps2_file(p, name_src, &e); }
     }
-    else if (ext == ".iso" || ext == ".gcm" || ext == ".rvz" || ext == ".wia" || ext == ".ciso" || ext == ".gcz") {
+    else if (ext == ".iso" || ext == ".gcm" || ext == ".rvz" || ext == ".wia" || ext == ".ciso" || ext == ".gcz" || ext == ".wbfs") {
         ok = id_gc(p, ext, size, &e, name_src);
         if (!ok && ext == ".iso") { e = GameEntry(); ok = id_ps1(p, ext, &e, name_src); }   // a PlayStation data disc
     }
@@ -2823,7 +2845,7 @@ static bool ps1_extract(const GameEntry& e, const std::function<bool(uint64_t, u
 
 std::string extract_3ds_dir(const GameEntry& e) {
     if (uses_ps1_unpack(e)) return path_utf8(ps1_unpack_dir(e));
-    if (e.system == System::GC || e.system == System::PS2 || e.system == System::PSP || e.system == System::WiiU) return path_utf8(gc_unpack_dir(e));
+    if (e.system == System::GC || e.system == System::Wii || e.system == System::PS2 || e.system == System::PSP || e.system == System::WiiU) return path_utf8(gc_unpack_dir(e));
     return path_utf8(lib_dir() / L"rom-cache" / L"3ds" / utf8_path(sanitize_key(e.key)));
 }
 
@@ -3098,7 +3120,7 @@ struct CacheRec {
     std::string skip;   // !ok archive: why it was skipped
 };
 
-constexpr int kCacheVersion = 12;  // 12: Switch (nx2 flag; .nsp/.xci were refused before)
+constexpr int kCacheVersion = 13;  // 13: Wii (System::Wii; .wbfs scanned; .wad still unsupported)
 //  // 11: archive/folder-name titles, loose skip reasons, ps1 entry names from disk; 10: cartridges/3DS in 7z/rar, PS1 content ids, Wii U archive keys, skip reasons; 2: serial matching + GBA catalog_id; 5: GB/GBC serials; 6: 3DS/Wii U/DS; 7: save_stem (short rom-cache names); 8: GB/GBC catalog titles; forces a rescan
 
 std::unordered_map<std::string, CacheRec> cache_load() {
@@ -3186,7 +3208,7 @@ bool is_archive_file(const std::string& path) {
  * ("Settings > skipped files") instead of the file silently not showing up. */
 const char* unsupported_reason(const std::string& ext) {
     if (ext == ".nsp" || ext == ".xci" || ext == ".nsz" || ext == ".xcz" || ext == ".nup") return "this Nintendo Switch file is not a game RetroHub can list (an update / DLC package, damaged, or inside an archive: Switch games are read from loose files, not from .zip / .7z / .rar)";
-    if (ext == ".wbfs" || ext == ".wad") return "this is a Wii game file; RetroHub plays GameCube discs, not Wii games";
+    if (ext == ".wad") return "Wii channels (.wad) aren't supported yet; use a Wii disc image (.iso, .rvz, .wbfs)";
     if (ext == ".gz" || ext == ".xz" || ext == ".bz2" || ext == ".zst" || ext == ".tgz" || ext == ".tar")
         return "this archive type is not supported; re-pack it as a .zip or .7z, or unpack it and add the game files";
     if (ext == ".001") return "this is the first part of a split archive; RetroHub opens single .zip, .7z and .rar files. Join or unpack the parts first";
@@ -3199,7 +3221,7 @@ bool scan_extension(const std::string& ext) {
                                        ".gcm", ".rvz", ".wia", ".ciso", ".gcz", ".zip", ".nds", ".nes", ".sfc", ".smc",
                                        ".3ds", ".cci", ".cia", ".cxi", ".3dsx", ".zcci", ".zcia", ".zcxi", ".z3dsx",
                                        ".wua", ".wud", ".wux", ".rpx", ".chd", ".cso", ".cue",
-                                       ".m3u", ".pbp", ".bin", ".img", ".nro", ".nup"};
+                                       ".m3u", ".pbp", ".bin", ".img", ".nro", ".nup", ".wbfs"};
     for (const char* e : kExt)
         if (ext == e) return true;
     return unsupported_reason(ext) != nullptr;
@@ -3212,16 +3234,12 @@ std::string loose_skip_reason(const std::string& path_u8) {
     if (const char* r = unsupported_reason(ext)) return r;
     if (ext == ".nro") return "this homebrew file is not a valid .nro";
     if (ext.empty() && is_exefs_main(p)) return "this exefs folder is not a Switch game RetroHub can list (needs main.npdm next to main, and not an update / DLC)";
-    std::vector<uint8_t> h;
-    if (ext == ".iso" || ext == ".gcm") {
-        if (read_at(p, 0x18, 4, &h) && be32(h.data()) == 0x5D1C9EA3u) return "this is a Wii disc; RetroHub plays GameCube discs, not Wii games";
-        return "this disc image is not a GameCube, PlayStation, PlayStation 2 or PSP game RetroHub recognizes (damaged, another console, or a data disc)";
-    }
-    if (ext == ".rvz" || ext == ".wia") {
-        if (read_at(p, 0, 0x4C, &h) && be32(h.data() + 0x48) == 2) return "this is a Wii disc; RetroHub plays GameCube discs, not Wii games";
-        return "this compressed disc is not a GameCube game RetroHub recognizes (damaged or not a GameCube disc)";
-    }
-    if (ext == ".ciso" || ext == ".gcz") return "this compressed disc is not a GameCube game RetroHub recognizes (damaged or not a GameCube disc)";
+    if (ext == ".iso" || ext == ".gcm")
+        return "this disc image is not a GameCube, Wii, PlayStation, PlayStation 2 or PSP game RetroHub recognizes (damaged, another console, or a data disc)";
+    if (ext == ".rvz" || ext == ".wia")
+        return "this compressed disc is not a GameCube or Wii game RetroHub recognizes (damaged or not a GameCube or Wii disc)";
+    if (ext == ".ciso" || ext == ".gcz") return "this compressed disc is not a GameCube or Wii game RetroHub recognizes (damaged or not a GameCube or Wii disc)";
+    if (ext == ".wbfs") return "this .wbfs is not a Wii disc RetroHub recognizes (damaged or not a WBFS image)";
     if (ext == ".z64" || ext == ".v64" || ext == ".n64") return "this is not a usable Nintendo 64 ROM (too small or damaged)";
     if (ext == ".gba") return "this is not a Game Boy Advance ROM RetroHub recognizes (bad header or wrong size)";
     if (ext == ".gb" || ext == ".gbc") return "this is not a Game Boy ROM RetroHub recognizes (bad header or wrong size)";
@@ -3583,7 +3601,7 @@ std::vector<CacheItem> cache_items() {
         if (n == L"_probe") continue;
         std::vector<fs::path> dirs;
         bool cart = false;
-        if (n == L"3ds" || n == L"gc" || n == L"ps1" || n == L"ps2" || n == L"psp" || n == L"wiiu" || n == L"hacks") {   // hacks: one item per patched image (Plan 4 H3)
+        if (n == L"3ds" || n == L"gc" || n == L"wii" || n == L"ps1" || n == L"ps2" || n == L"psp" || n == L"wiiu" || n == L"hacks") {   // hacks: one item per patched image (Plan 4 H3)
             std::error_code e2;
             for (fs::directory_iterator j(it->path(), e2), je; !e2 && j != je && !g_cancel.load(); j.increment(e2)) if (j->is_directory(e2)) dirs.push_back(j->path());
         } else { dirs.push_back(it->path()); cart = true; }

@@ -635,6 +635,14 @@ int main() {
     test_expr();
     test_ports();
     test_storage();
+    /* Wii: its own profile key, control list and keyboard pad (the Wii Remote map: a, b, 1/2, +/-, nunchuk C/Z, shake). */
+    CHECK(hubctl::system_key(hub::System::Wii) == "wii");
+    CHECK(hubctl::is_system("wii"));
+    CHECK(hubctl::has_keyboard("wii"));
+    CHECK(!hubctl::controls_for("wii").empty());
+    hubctl::Profile wp = hubctl::default_profile("wii");
+    for (const char* b : {"a", "b", "shake", "c", "z"}) CHECK(wp.buttons.count(b) == 1 && !wp.buttons.at(b).empty());
+    for (const char* k : {"a", "shake"}) CHECK(wp.keys.count(k) == 1 && !wp.keys.at(k).empty());
     std::printf(g_fail ? "FAILED (%d)\n" : "controls tests passed\n", g_fail);
     return g_fail ? 1 : 0;
 }

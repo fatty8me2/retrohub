@@ -215,7 +215,7 @@ bool spit(const fs::path& p, const std::string& text, std::string* err) {
 
 int apply_for_game(const std::string& user_dir, const std::string& game_id, const cheats::CheatSet& enabled, std::string* err) {
     std::string name = game_ini_name(game_id);
-    if (name.empty()) { if (err) *err = "no GameCube disc ID"; return -1; }
+    if (name.empty()) { if (err) *err = "no disc ID"; return -1; }
     fs::path gini = fs::u8path(user_dir) / "GameSettings" / fs::u8path(name);
     std::string cur;
     bool existed = slurp(gini, &cur);

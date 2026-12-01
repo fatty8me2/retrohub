@@ -186,6 +186,9 @@ int capture_poll(std::string* msg) {
     return s;
 }
 
+bool screen_capture_allowed() { return true; }
+void request_screen_capture_access() {}
+
 int set_audio(const std::vector<unsigned long>& pids, float scalar, bool mute) {
     int changed = 0;
     HRESULT co = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
@@ -229,14 +232,82 @@ int set_audio(const std::vector<unsigned long>& pids, float scalar, bool mute) {
 
 }  // namespace extmedia
 #else
-/* macOS: external-emulator screenshots and per-app volume are not supported yet. Callers see "nothing started" / "0 sessions changed". */
-// TODO(macOS lane 8): window capture (ScreenCaptureKit) and per-app volume for Dolphin / PCSX2 / PPSSPP / Azahar / Cemu.
+/* macOS: ScreenCaptureKit window grab (ext_media_mac.mm) -> the same PNG as the Windows path. The `hwnd` token is the emulator's pid. */
+#include "ext_media_mac.h"
+
+#include <atomic>
+#include <filesystem>
+#include <mutex>
+#include <thread>
+
 #define STB_IMAGE_WRITE_IMPLEMENTATION   // the hub's one copy of the PNG writer (wrapped_ui.cpp uses it), as in the Windows branch
 #define STBI_WRITE_NO_STDIO
 #include "../retrorun/third_party/stb_image_write.h"
+
 namespace extmedia {
-bool capture_start(void*, const std::string&) { return false; }
-int capture_poll(std::string*) { return 0; }
+namespace {
+std::atomic<int> g_state{0};
+std::mutex g_mu;
+std::string g_msg;
+std::thread g_th;
+
+void put_png(void* ctx, void* data, int size) { static_cast<std::string*>(ctx)->append(static_cast<const char*>(data), (size_t)size); }
+
+bool write_png(const std::string& path_utf8, const uint8_t* bgra, int w, int h, int stride, std::string* err) {
+    std::vector<uint8_t> rgba((size_t)w * h * 4);
+    for (int y = 0; y < h; ++y) {
+        const uint8_t* s = bgra + (size_t)y * stride;
+        uint8_t* d = rgba.data() + (size_t)y * w * 4;
+        for (int x = 0; x < w; ++x) { d[x * 4] = s[x * 4 + 2]; d[x * 4 + 1] = s[x * 4 + 1]; d[x * 4 + 2] = s[x * 4]; d[x * 4 + 3] = 255; }
+    }
+    std::string png;
+    if (!stbi_write_png_to_func(put_png, &png, w, h, 4, rgba.data(), w * 4)) { *err = "could not encode the picture"; return false; }
+    std::error_code ec;
+    auto p = std::filesystem::u8path(path_utf8);
+    std::filesystem::create_directories(p.parent_path(), ec);
+    FILE* f = plat::fopen_path(p, "wb");
+    if (!f) { *err = "could not write the file"; return false; }
+    bool ok = fwrite(png.data(), 1, png.size(), f) == png.size();
+    ok = fclose(f) == 0 && ok;
+    if (!ok) *err = "could not write the file";
+    return ok;
+}
+
+void run_capture(unsigned long pid, std::string out) {
+    std::string err;
+    std::vector<uint8_t> px;
+    int w = 0, h = 0;
+    bool ok = mac_grab_window(pid, &px, &w, &h, &err);
+    if (ok && all_black(px.data(), w, h, w * 4)) { ok = false; err = "the picture was black"; }
+    if (ok) ok = write_png(out, px.data(), w, h, w * 4, &err);
+    std::lock_guard<std::mutex> lk(g_mu);
+    g_msg = ok ? out : err;
+    g_state = ok ? 2 : 3;
+}
+}  // namespace
+
+bool capture_start(void* pid_token, const std::string& out_png_utf8) {
+    if (!pid_token || g_state.load() == 1) return false;
+    if (!screen_capture_allowed()) return false;   // not-started result; the caller offers request_screen_capture_access()
+    if (g_th.joinable()) g_th.join();
+    g_state = 1;
+    g_th = std::thread(run_capture, (unsigned long)(uintptr_t)pid_token, out_png_utf8);
+    return true;
+}
+
+int capture_poll(std::string* msg) {
+    int s = g_state.load();
+    if (s == 2 || s == 3) {
+        if (g_th.joinable()) g_th.join();
+        std::lock_guard<std::mutex> lk(g_mu);
+        if (msg) *msg = g_msg;
+        g_state = 0;
+    }
+    return s;
+}
+
+/* macOS has no public per-app volume API (no equivalent of WASAPI sessions; only a system-wide output volume or a virtual audio
+ * driver). Honest "not supported": 0 sessions changed, never a fake success. */
 int set_audio(const std::vector<unsigned long>&, float, bool) { return 0; }
 }  // namespace extmedia
 #endif

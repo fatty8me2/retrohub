@@ -441,7 +441,7 @@ void tab_video() {
         const EmuLook& el = emu_look();
         const hubemu::Install &az = el.az, &cm = el.cm, &dl = el.dl, &ps = el.ps, &pp = el.pp;
         const hubemu::Bios& bi = el.bi;
-        text_wrapped_disabled("Dolphin (GameCube): " + (dl.exe.empty() ? std::string("not installed - downloads the first time you play a GameCube game (about 18 MB)") : dl.exe));
+        text_wrapped_disabled("Dolphin (GameCube / Wii): " + (dl.exe.empty() ? std::string("not installed - downloads the first time you play a GameCube or Wii game (about 18 MB)") : dl.exe));
         text_wrapped_disabled("PCSX2 (PlayStation 2): " + (ps.exe.empty() ? std::string("not installed - downloads the first time you play a PS2 game (about 25 MB)") : ps.exe));
         {
             text_wrapped_disabled(bi.file.empty() ? std::string("PS2 BIOS: not found - put your own scph*.bin in a BIOS folder next to your games, or choose the folder below")

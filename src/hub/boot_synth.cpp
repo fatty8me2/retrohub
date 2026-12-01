@@ -399,6 +399,28 @@ std::vector<float> nswitch() {      // 6.2 s: soft card thud, a bright pluck run
     reverb(S, 0.32f, 0.82f, 0.3f);
     return finish(S, 1.6f);
 }
+std::vector<float> wii() {          // 5.5 s: soft disc-slot whoosh, sparkling glassy bell triad over a gentle major-7th pad, airy shimmer, ringing finish
+    Song S(5.5f); Rng r;
+    whoosh(S, r, 0.0f, 0.45f, 0.18f, 900, 4800);              // the disc slot drawing a disc in: a light airy breath
+    whoosh(S, r, 0.08f, 0.3f, 0.07f, 2200, 6800);
+    click(S, r, 0.36f, 0.12f);                                // quiet mechanical settle
+    pad(S, 0.35f, 2.6f, {48, 55, 60, 65}, 0.05f, Tri, 1800, 0.5f, 0.7f);    // Fmaj7 pad: F2 C3 E3 A3
+    pad(S, 0.45f, 2.5f, {60, 64, 67}, 0.04f, Sine, 2600, 0.4f, 0.6f, 8);
+    for (int i = 0; i < 10; i++) bell(S, 0.5f + i * 0.07f, 91 + (i * 5) % 9, 0.05f * (1.f - i * 0.07f),
+                                     std::sin(i * 1.7f) * 0.7f, 0.7f, 4);   // glassy sparkle dust
+    const float m[6] = {81, 84, 88, 86, 91, 93}, t[6] = {0.7f, 0.9f, 1.15f, 1.4f, 1.7f, 2.0f};  // A5 C6 E6 D6 G6 A6
+    for (int i = 0; i < 6; i++)
+        bell(S, t[i], m[i], i == 5 ? 0.2f : 0.16f, (i - 2.5f) * 0.25f, i >= 4 ? 1.5f : 0.9f, 5);
+    bell(S, 2.0f, 76, 0.1f, -0.2f, 1.6f);                     // low E5 under the top notes
+    pad(S, 2.4f, 2.1f, {53, 60, 65, 72}, 0.05f, Tri, 2000, 0.4f, 0.8f);     // Cmaj7 swell: C3 C4 G4 C5
+    for (int k = 0; k < 8; k++) hat(S, r, 2.5f + k * 0.18f, 0.035f);        // airy shimmer
+    bell(S, 3.5f, 93, 0.22f, -0.15f, 2.2f); bell(S, 3.55f, 88, 0.16f, 0.2f, 2.2f);   // ringing E6 + E6 octave finish
+    bell(S, 3.6f, 84, 0.14f, -0.25f, 2.0f); bell(S, 3.65f, 81, 0.1f, 0.3f, 1.9f);
+    pad(S, 3.6f, 1.5f, {48, 55, 60, 65}, 0.06f, Sine, 2400, 0.08f, 1.6f);
+    for (int i = 0; i < 6; i++) bell(S, 3.7f + i * 0.09f, 93 + (i * 7) % 9, 0.045f, (i - 2.5f) * 0.3f, 1.2f, 3);
+    reverb(S, 0.34f, 0.84f, 0.32f);
+    return finish(S, 1.4f);
+}
 std::vector<float> wiiu() {         // 7 s: click and breath, bell motif, harmonised marimba reply over a soft pad, ringing bell chord
     Song S(7.0f); Rng r;
     click(S, r, 0.0f, 0.3f);
@@ -543,6 +565,7 @@ std::vector<float> render(hub::System s) {
     case hub::System::PS2:  return ps2();
     case hub::System::PSP:  return psp();
     case hub::System::Switch: return nswitch();
+    case hub::System::Wii: return wii();
     case hub::System::WiiU: return wiiu();
     case hub::System::NES:  return nes();
     case hub::System::SNES: return snes();

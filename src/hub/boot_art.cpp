@@ -546,6 +546,40 @@ void console_switch(K& kk, float lid, float power) {
     k.ell(0, 66, 120, 5, IM_COL32(0, 0, 0, 44));
 }
 
+void console_wii(K& k, float lid, float power) {
+    k.shadow_ell(0, 92, 146, 12, 130);
+    ImU32 f0 = rgb(246, 248, 252), f1 = rgb(196, 200, 212);
+    // top: slim pearl-white shell lying flat, with a sharp beveled silver-white edge on the left
+    k.vquad({-138, -40}, {138, -40}, {148, 12}, {-148, 12}, rgb(238, 240, 246), rgb(252, 253, 255));
+    k.quadg({-148, 12}, {-138, -40}, {-141, -40}, {-151, 12}, rgb(182, 186, 198), rgb(182, 186, 198), rgb(154, 158, 172), rgb(154, 158, 172));
+    k.vquad({-138, -40}, {138, -40}, {142, -30}, {-142, -30}, rgb(255, 255, 255), rgb(248, 250, 255));
+    k.line(-134, -10, 134, -10, IM_COL32(0, 0, 0, 18), 1.2f);
+    k.vquad({-134, -10}, {134, -10}, {148, 12}, {-148, 12}, rgb(222, 225, 234), rgb(234, 237, 244));
+    k.ell(0, -24, 82, 15, IM_COL32(255, 255, 255, 42));                                            // broad glossy highlight
+    // front: the short sloping face; the disc slot and buttons live here
+    k.vquad({-148, 12}, {148, 12}, {148, 58}, {-148, 58}, f0, f1);
+    k.rr4(-148, 52, 148, 62, rgb(158, 162, 176), 0, 0, 12, 12);                                    // subtle silver base trim
+    k.line(-148, 12, 148, 12, rgb(255, 255, 255), 1.8f);                                           // sharp bevelled top edge
+    // slot-loading disc drive: the front slot (x -6..116, y 28..40, matching geo_for), its lip, and the disc drawn inside it
+    float o = c01(lid);
+    k.rr(-6, 28, 116, 40 + 4 * o, rgb(20, 20, 26), 3);
+    k.rr(-2, 31, 112, 35 + 3 * o, rgb(0, 0, 0), 2);
+    if (g_inner) g_inner(k.d);
+    k.rr(-6, 28, 116, 30, rgb(214, 218, 228), 1);                                                  // pale silver slot lip
+    // the iconic sky-blue slot LED: the slot itself lights up, with a soft halo on the white shell
+    ImU32 blue = rgb(64, 196, 255);
+    float glow = std::max(c01(power), o * 0.4f);
+    k.rr(0, 36, 112, 38, mixc(rgb(52, 56, 66), blue, glow), 1);
+    if (glow > 0.02f) for (int i = 4; i >= 1; i--) k.rr(-i * 2.5f, 34 - i * 1.5f, 118 + i * 2.5f, 41 + i * 1.5f, withA(blue, 0.07f * glow), 6);
+    // Power / Reset / Eject: three small round buttons on the left of the front, Power with a blue pilot LED
+    k.circ(-128, 34, 7.5f, rgb(174, 178, 192)); k.circ(-128, 33, 6.f, rgb(240, 242, 248));
+    k.led(-128, 34, 1.8f, power, blue);
+    k.circ(-107, 34, 5.5f, rgb(174, 178, 192)); k.circ(-107, 33.2f, 4.4f, rgb(238, 240, 246));
+    k.circ(-88, 34, 5.5f, rgb(174, 178, 192));  k.circ(-88, 33.2f, 4.4f, rgb(238, 240, 246));
+    k.rr(-70, 44, -14, 51, rgb(204, 208, 218), 2); k.rr(-70, 44, -14, 45.5f, rgb(158, 162, 176), 1);   // SD card flap
+    k.gloss(-148, 12, 148, 58, 4, 70);
+}
+
 void console_wiiu(K& k, float lid, float power) {
     k.shadow_ell(0, 92, 146, 12, 130);
     ImU32 f0 = rgb(244, 246, 250), f1 = rgb(192, 196, 208);
@@ -662,6 +696,7 @@ void draw_console(System s, ImDrawList* d, ImVec2 center, float scale, float lid
     case System::PS2: console_ps2(k, lid, power); break;
     case System::PSP: console_psp(k, lid, power); break;
     case System::Switch: console_switch(k, lid, power); break;
+    case System::Wii: console_wii(k, lid, power); break;
     case System::WiiU: console_wiiu(k, lid, power); break;
     case System::NES: console_nes(k, lid, power); break;
     case System::SNES: console_snes(k, lid, power); break;
@@ -844,6 +879,7 @@ void media_disc(K& k, System s, float R, float rot, ImTextureID t, ImVec2 u0, Im
     ImU32 face, rim, tint;
     if (s == System::PSP) { face = rgb(44, 48, 64); rim = rgb(176, 184, 206); tint = rgb(70, 90, 150); }
     else if (s == System::PS2) { face = rgb(30, 44, 100); rim = rgb(168, 178, 214); tint = rgb(40, 70, 150); }
+    else if (s == System::Wii) { face = rgb(236, 240, 246); rim = rgb(244, 247, 252); tint = rgb(165, 205, 232); }
     else if (s == System::WiiU) { face = rgb(214, 226, 240); rim = rgb(232, 242, 255); tint = rgb(130, 190, 235); }
     else if (s == System::GC) { face = rgb(44, 46, 58); rim = rgb(176, 178, 190); tint = rgb(110, 110, 150); }
     else { face = rgb(50, 52, 58); rim = rgb(190, 192, 198); tint = rgb(150, 150, 160); }
@@ -932,7 +968,7 @@ void draw_media(System s, ImDrawList* d, ImVec2 center, float scale, float rot, 
     case System::NDS: media_card(k, false, label, u0, u1); break;
     case System::N3DS: media_card(k, true, label, u0, u1); break;
     case System::GC: media_disc(k, s, 80.f, rot, label, u0, u1); break;
-    case System::PS1: case System::PS2: case System::WiiU: media_disc(k, s, 100.f, rot, label, u0, u1); break;
+    case System::PS1: case System::PS2: case System::Wii: case System::WiiU: media_disc(k, s, 100.f, rot, label, u0, u1); break;
     case System::PSP: media_umd(k, rot, label, u0, u1); break;
     case System::Switch: media_switch_card(k, label, u0, u1); break;
     case System::NES: media_nes(k, label, u0, u1); break;
@@ -1028,14 +1064,14 @@ const char* art_name(System s) {
     switch (s) {
     case System::N64: return "n64"; case System::GB: return "gb"; case System::GBC: return "gbc"; case System::GBA: return "gba";
     case System::NDS: return "ds"; case System::N3DS: return "3ds"; case System::GC: return "gc"; case System::PS1: return "ps1";
-    case System::PS2: return "ps2"; case System::PSP: return "psp"; case System::Switch: return "switch"; case System::WiiU: return "wiiu"; case System::NES: return "nes"; case System::SNES: return "snes"; default: return "n64";
+    case System::PS2: return "ps2"; case System::PSP: return "psp"; case System::Switch: return "switch"; case System::Wii: return "wii"; case System::WiiU: return "wiiu"; case System::NES: return "nes"; case System::SNES: return "snes"; default: return "n64";
     }
 }
 bool art_dedicated(System s) { return s != System::Unknown; }
 System art_system_from_name(const char* n) {
     if (!n) return System::Unknown;
     std::string l; for (const char* p = n; *p; p++) l += (char)std::tolower((unsigned char)*p);
-    for (System s : {System::N64, System::GB, System::GBC, System::GBA, System::NDS, System::N3DS, System::GC, System::PS1, System::PS2, System::PSP, System::Switch, System::WiiU, System::NES, System::SNES})
+    for (System s : {System::N64, System::GB, System::GBC, System::GBA, System::NDS, System::N3DS, System::GC, System::PS1, System::PS2, System::PSP, System::Switch, System::Wii, System::WiiU, System::NES, System::SNES})
         if (l == art_name(s)) return s;
     return System::Unknown;
 }
@@ -1046,14 +1082,14 @@ void draw_gallery(ImDrawList* d, ImVec2 mn, ImVec2 mx, const char* which, ImText
     std::string w = which ? which : "all";
     for (auto& c : w) c = (char)std::tolower((unsigned char)c);
     if (w == "shelf") { draw_shelf(d, mn, mx, 1.f); return; }
-    const System all[] = {System::N64, System::GB, System::GBC, System::GBA, System::NDS, System::N3DS, System::GC, System::PS1, System::PS2, System::PSP, System::Switch, System::WiiU, System::NES, System::SNES};
+    const System all[] = {System::N64, System::GB, System::GBC, System::GBA, System::NDS, System::N3DS, System::GC, System::PS1, System::PS2, System::PSP, System::Switch, System::Wii, System::WiiU, System::NES, System::SNES};
     struct Nx2Guard { bool old = g_nx2; ~Nx2Guard() { g_nx2 = old; } } nx2_guard;
     if (w == "switch2") { g_nx2 = true; w = "switch"; }   // the Switch 2 look
     System one = art_system_from_name(w.c_str());
     ImVec2 uv0(0, 0), uv1(1, 1);
     if (one == System::Unknown) {   // grid of everything
-        int cols = 7, rows = 2; float cw = W / cols, ch = H / rows;
-        for (int i = 0; i < 14; i++) {
+        int cols = 5, rows = 3; float cw = W / cols, ch = H / rows;
+        for (int i = 0; i < 15; i++) {
             System s = all[i]; ImVec2 c0(mn.x + (i % cols) * cw, mn.y + (i / cols) * ch);
             float sc = std::min(cw / 330.f, ch / 480.f);
             d->AddRect(ImVec2(c0.x + 4, c0.y + 4), ImVec2(c0.x + cw - 4, c0.y + ch - 4), IM_COL32(255, 255, 255, 18), 8);

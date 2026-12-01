@@ -80,6 +80,7 @@ std::string folder_for_hint(const std::string& h) {
 
 std::string db_name(const std::string& s) {
     if (s == "gc") return "wii";
+    if (s == "wii") return "wii";
     if (s == "wiiu") return "wiiu";
     if (s == "nds") return "ds";
     if (s == "3ds") return "3ds";
@@ -87,12 +88,12 @@ std::string db_name(const std::string& s) {
     return "";
 }
 
-bool has_fullcover(const std::string& s) { return s == "gc" || s == "wiiu" || s == "nds" || s == "3ds"; }
+bool has_fullcover(const std::string& s) { return s == "gc" || s == "wii" || s == "wiiu" || s == "nds" || s == "3ds"; }
 
 std::string id_from_serial(const std::string& system, const std::string& serial) {
     std::string s = upper(serial);
     if (!alnum_id(s)) return "";
-    if (system == "gc") return s.size() == 6 ? s : "";
+    if (system == "gc" || system == "wii") return s.size() == 6 ? s : "";
     if (system == "wiiu") return s.size() == 6 ? s : s.size() == 4 ? s + "01" : "";
     if (system == "nds" || system == "3ds") return s.size() == 4 ? s : "";
     return "";
@@ -248,7 +249,11 @@ std::vector<Rec> parse_xml(const std::string& x, const std::string& type_filter)
         if (end == View::npos) break;
         const View g = sub(all, p, end);   // this game only
         p = end + 7;
-        if (!type_filter.empty() && tag_text(g, "type") != type_filter) continue;
+        if (!type_filter.empty()) {
+            const std::string t = tag_text(g, "type");
+            if (type_filter[0] == '!') { if (t == type_filter.substr(1)) continue; }
+            else if (t != type_filter) continue;
+        }
         Rec r;
         r.id = tag_text(g, "id");
         if (r.id.empty()) continue;
@@ -482,6 +487,30 @@ const long long kRetrySeconds = 300;
 
 fs::path cache_path(const std::string& db) { return fs::u8path(g_dir) / ("tdb_" + db + ".tsv"); }
 
+/* Cache file key per system: gc and wii share one download (wiitdb.zip) but get separate index files, so they never cross-match by
+ * title. wii is "wii_disc", deliberately distinct from the legacy "wii" name (tdb_wii.tsv) so existing users' GC-only cache is never
+ * misread as the Wii index. "" = unsupported system. */
+std::string cache_key(const std::string& system) {
+    if (system == "gc") return "gc";
+    if (system == "wii") return "wii_disc";
+    return db_name(system);
+}
+
+/* Writes a compact index atomically (via .tmp, then rename). */
+void write_tsv_file(const fs::path& dst, const std::vector<Rec>& recs) {
+    std::error_code ec;
+    fs::create_directories(dst.parent_path(), ec);
+    std::string tsv = to_tsv(recs);
+    fs::path tmp = dst;
+    tmp += L".tmp";
+    {
+        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+        f.write(tsv.data(), (std::streamsize)tsv.size());
+    }
+    fs::rename(tmp, dst, ec);
+    if (ec) { fs::remove(dst, ec); fs::rename(tmp, dst, ec); }
+}
+
 }  // namespace
 
 void set_dir(const std::string& d) {
@@ -492,11 +521,11 @@ void set_dir(const std::string& d) {
 std::string dir() { std::lock_guard<std::mutex> l(g_mu); return g_dir; }
 
 const Index* cached_index(const std::string& system) {
-    std::string db = db_name(system);
-    if (db.empty()) return nullptr;
+    const std::string key = cache_key(system);
+    if (key.empty()) return nullptr;
     {
         std::lock_guard<std::mutex> l(g_mu);
-        auto it = g_idx.find(db);
+        auto it = g_idx.find(key);
         if (it != g_idx.end()) return it->second.get();
         if (g_dir.empty()) return nullptr;
     }
@@ -504,29 +533,29 @@ const Index* cached_index(const std::string& system) {
     std::lock_guard<std::mutex> ll(g_load_mu);
     {
         std::lock_guard<std::mutex> l(g_mu);
-        auto it = g_idx.find(db);
+        auto it = g_idx.find(key);
         if (it != g_idx.end()) return it->second.get();
     }
     std::error_code ec;
-    if (!fs::exists(cache_path(db), ec)) return nullptr;
+    if (!fs::exists(cache_path(key), ec)) return nullptr;
     auto idx = std::make_shared<Index>();
-    if (!idx->load_file(cache_path(db).u8string())) return nullptr;
+    if (!idx->load_file(cache_path(key).u8string())) return nullptr;
     std::lock_guard<std::mutex> l(g_mu);
-    g_idx[db] = idx;
+    g_idx[key] = idx;
     return idx.get();
 }
 
 const Index* index_for(const std::string& system, const Get& get) {
-    const std::string db = db_name(system);
-    if (db.empty()) return nullptr;
+    const std::string key = cache_key(system);
+    if (key.empty()) return nullptr;
     {   // a recent index file loads without any network; a stale one (> 60 days) is refreshed below, and still used if the refresh fails
         bool stale = false;
         {
             std::lock_guard<std::mutex> l(g_mu);
-            if (g_idx.count(db)) return g_idx[db].get();
+            if (g_idx.count(key)) return g_idx[key].get();
             if (g_dir.empty()) return nullptr;
             std::error_code ec;
-            auto ft = fs::last_write_time(cache_path(db), ec);
+            auto ft = fs::last_write_time(cache_path(key), ec);
             stale = !ec && std::chrono::duration_cast<std::chrono::seconds>(fs::file_time_type::clock::now() - ft).count() > kRefreshSeconds;
         }
         if (!stale || !get)
@@ -535,50 +564,46 @@ const Index* index_for(const std::string& system, const Get& get) {
     std::lock_guard<std::mutex> ll(g_load_mu);
     {
         std::lock_guard<std::mutex> l(g_mu);
-        auto it = g_idx.find(db);
+        auto it = g_idx.find(key);
         if (it != g_idx.end()) return it->second.get();
         if (g_dir.empty()) return nullptr;
-        auto f = g_failed.find(db);
+        auto f = g_failed.find(key);
         if (f != g_failed.end() && now_s() < f->second) return nullptr;
     }
     if (get) {
         std::string zip, xml;
         int st = 0;
         if (get(db_url(system), &zip, &st) && st == 200 && zip.size() > 1000 && unzip_xml(zip, &xml)) {
-            std::vector<Rec> fresh = parse_xml(xml, db == "wii" ? "GameCube" : "");
-            if (!fresh.empty()) {
-                std::error_code ec;
-                fs::create_directories(fs::u8path(g_dir), ec);
-                std::string tsv = to_tsv(fresh);
-                fs::path tmp = cache_path(db);
-                tmp += L".tmp";
-                {
-                    std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-                    f.write(tsv.data(), (std::streamsize)tsv.size());
-                }
-                fs::rename(tmp, cache_path(db), ec);
-                if (ec) { fs::remove(cache_path(db), ec); fs::rename(tmp, cache_path(db), ec); }
+            if (db_name(system) == "wii") {
+                /* one wiitdb.zip holds both consoles: write the GC and the Wii indexes from the same download */
+                std::vector<Rec> gc = parse_xml(xml, "GameCube");
+                if (!gc.empty()) write_tsv_file(cache_path("gc"), gc);
+                std::vector<Rec> wii = parse_xml(xml, "!GameCube");
+                if (!wii.empty()) write_tsv_file(cache_path("wii_disc"), wii);
+            } else {
+                std::vector<Rec> fresh = parse_xml(xml, "");
+                if (!fresh.empty()) write_tsv_file(cache_path(key), fresh);
             }
         }
     }
     auto idx = std::make_shared<Index>();
     std::lock_guard<std::mutex> l(g_mu);
     std::error_code ec;
-    if (!fs::exists(cache_path(db), ec) || !idx->load_file(cache_path(db).u8string())) { g_failed[db] = now_s() + kRetrySeconds; return nullptr; }
-    g_idx[db] = idx;
+    if (!fs::exists(cache_path(key), ec) || !idx->load_file(cache_path(key).u8string())) { g_failed[key] = now_s() + kRetrySeconds; return nullptr; }
+    g_idx[key] = idx;
     return idx.get();
 }
 
 bool request_download(const std::string& system, const Get& get, std::function<void()> done) {
-    const std::string db = db_name(system);
-    if (db.empty() || !get) return false;
+    const std::string key = cache_key(system);
+    if (key.empty() || !get) return false;
     {
         std::lock_guard<std::mutex> l(g_mu);
-        if (g_dir.empty() || g_idx.count(db) || !g_downloading.insert(db).second) return false;   // already loaded, or already on its way: once
+        if (g_dir.empty() || g_idx.count(key) || !g_downloading.insert(key).second) return false;   // already loaded, or already on its way: once
     }
-    std::thread([system, db, get, done]() {
+    std::thread([system, key, get, done]() {
         const Index* i = index_for(system, get);
-        { std::lock_guard<std::mutex> l(g_mu); g_downloading.erase(db); }
+        { std::lock_guard<std::mutex> l(g_mu); g_downloading.erase(key); }
         if (i && done) done();
     }).detach();
     return true;

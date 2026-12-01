@@ -34,7 +34,8 @@ const unsigned NES = 1u << (unsigned)System::NES;
 const unsigned SNES = 1u << (unsigned)System::SNES;
 const unsigned PSP = 1u << (unsigned)System::PSP;
 const unsigned SWITCH = 1u << (unsigned)System::Switch;
-const unsigned ALL = N64 | GB | GBA | NDS | PS1 | GC | N3DS | WIIU | PS2 | NES | SNES | PSP | SWITCH;
+const unsigned WII = 1u << (unsigned)System::Wii;
+const unsigned ALL = N64 | GB | GBA | NDS | PS1 | GC | N3DS | WIIU | PS2 | NES | SNES | PSP | SWITCH | WII;
 
 Option mk(const char* key, const char* label, const char* group, unsigned sys, Kind k, Scope sc, const char* def,
           std::vector<Choice> ch = {}) {
@@ -126,6 +127,16 @@ std::vector<Option> build() {
     v.push_back(mk("gc.res", "Internal resolution", "Video", GC, K::Choice, S::Visual, "2",
                    {{"1", "1x native"}, {"2", "2x"}, {"3", "3x"}, {"4", "4x"}, {"5", "5x"}, {"6", "6x"}}));
     v.push_back(mk("gc.widescreen", "Widescreen hack", "Video", GC, K::Bool, S::Visual, "false"));
+    // ---- Wii (Dolphin)
+    v.push_back(mk("wii.res", "Internal resolution", "Video", WII, K::Choice, S::Visual, "2",
+                   {{"1", "1x native"}, {"2", "2x"}, {"3", "3x"}, {"4", "4x"}, {"5", "5x"}, {"6", "6x"}}));
+    v.push_back(mk("wii.aspect", "Aspect ratio", "Video", WII, K::Choice, S::Visual, "16:9",
+                   {{"16:9", "16:9 widescreen"}, {"4:3", "4:3 standard"}}));
+    help("Sets the Wii's own TV aspect ratio (most Wii games support true 16:9 widescreen).");
+    v.push_back(mk("wii.controller", "Controller mode", "Controls", WII, K::Choice, S::Visual, "auto",
+                   {{"auto", "Automatic"}, {"nunchuk", "Wii Remote + Nunchuk"}, {"sideways", "Sideways Wii Remote"},
+                    {"classic", "Classic Controller"}, {"gc", "GameCube Controller"}}));
+    help("Automatic picks the best layout per game (for example Classic Controller for Mario Kart Wii and Brawl, Sideways for 2D platformers, and Wii Remote + Nunchuk for the rest).");
     v.push_back(mk("3ds.res", "Resolution", "Video", N3DS, K::Choice, S::Visual, "1",
                    {{"1", "1x native"}, {"2", "2x"}, {"3", "3x"}, {"4", "4x"}, {"5", "5x"}, {"6", "6x"}}));
     v.push_back(mk("3ds.layout", "Screen layout", "Video", N3DS, K::Choice, S::Visual, "default",

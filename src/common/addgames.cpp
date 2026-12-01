@@ -33,7 +33,7 @@ std::string pjoin(const std::string& a, const std::string& b) {
 
 const std::vector<std::string>& supported_exts() {
     static const std::vector<std::string> v = {".z64", ".n64", ".v64", ".gba", ".gb", ".gbc", ".nds", ".nes", ".sfc", ".smc", ".3ds", ".cci", ".cia", ".cxi", ".3dsx",
-                                               ".iso", ".gcm", ".rvz", ".ciso", ".wia", ".gcz", ".wua", ".wud", ".wux", ".rpx",
+                                               ".iso", ".gcm", ".rvz", ".ciso", ".wia", ".gcz", ".wbfs", ".wua", ".wud", ".wux", ".rpx",
                                                ".chd", ".cso", ".cue", ".pbp", ".m3u", ".nsp", ".nsz", ".xci", ".xcz", ".nro", ".nup",
                                                ".zip", ".7z", ".rar"};
     return v;
@@ -52,6 +52,7 @@ std::string console_folder(System s) {
         case System::GB: return "Game Boy";
         case System::GBC: return "Game Boy Color";
         case System::GC: return "GameCube";
+        case System::Wii: return "Wii";
         case System::N3DS: return "3DS";
         case System::WiiU: return "Wii U";
         case System::NDS: return "DS";

@@ -101,7 +101,7 @@ bool system_has_states(const std::string& s, bool native) {
 std::string no_states_reason(const std::string& s, bool native) {
     if (system_has_states(s, native)) return "";
     if (native) return "Smash Classic keeps its own saves; it has no save states.";
-    const char* emu = s == "gc" ? "Dolphin" : s == "wiiu" ? "Cemu" : s == "3ds" ? "Azahar" : s == "ps2" ? "PCSX2" : nullptr;
+    const char* emu = (s == "gc" || s == "wii") ? "Dolphin" : s == "wiiu" ? "Cemu" : s == "3ds" ? "Azahar" : s == "ps2" ? "PCSX2" : nullptr;
     if (emu) return std::string("Save states in ") + emu + " are made inside the emulator, so RetroHub can't list them here.";
     return "Save states aren't available for this system yet.";
 }

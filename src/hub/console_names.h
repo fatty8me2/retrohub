@@ -24,6 +24,7 @@ inline const char* short_name(System s, bool nx2 = false) {
     case System::GB:     return "GB";
     case System::GBC:    return "GBC";
     case System::GC:     return "GameCube";
+    case System::Wii:    return "Wii";
     case System::N3DS:   return "3DS";
     case System::WiiU:   return "Wii U";
     case System::NDS:    return "DS";

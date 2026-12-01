@@ -130,7 +130,7 @@ int main(int argc, char** argv) {
     }
     hubart::detail::init_headless(udir + "art/");
     if (tdb_warm) {
-        for (const char* sy : {"gc", "wiiu", "nds", "3ds", "switch"}) {
+        for (const char* sy : {"gc", "wii", "wiiu", "nds", "3ds", "switch"}) {
             auto t0 = std::chrono::steady_clock::now();
             const gametdb::Index* idx = gametdb::index_for(sy, [](const std::string& u, std::string* b, int* st) { return gameinfo_net::http_get(u, b, st); });
             std::printf("%-6s %s %zu records, %lld ms\n", sy, idx ? "ok" : "UNAVAILABLE", idx ? idx->size() : (size_t)0,

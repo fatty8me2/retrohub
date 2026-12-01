@@ -31,6 +31,7 @@ inline constexpr ConsoleLaunch kConsoleLaunches[] = {
     {"gc", 2001, false},        // Japan, September 2001
     {"nds", 2004, true},        // North America, November 2004
     {"psp", 2004, true},        // Japan, December 2004
+    {"wii", 2006, false},       // North America, November 2006
     {"3ds", 2011, true},        // Japan, February 2011
     {"wiiu", 2012, false},      // North America, November 2012
     {"switch", 2017, false},    // worldwide, March 2017

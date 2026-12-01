@@ -135,7 +135,7 @@ static std::string psp_memstick_root(const std::string& install_dir) {
 }
 
 const char* name(Kind k) { return k == Kind::Azahar ? "Azahar" : k == Kind::Cemu ? "Cemu" : k == Kind::Pcsx2 ? "PCSX2" : k == Kind::Lrps2 ? "PS2 online core" : k == Kind::Ppsspp ? "PPSSPP" : k == Kind::Lichii ? "Lichii" : k == Kind::Fritchii ? "Fritchii" : "Dolphin"; }
-Kind kind_for(hub::System s) { return s == hub::System::WiiU ? Kind::Cemu : s == hub::System::GC ? Kind::Dolphin : s == hub::System::PS2 ? Kind::Pcsx2 : s == hub::System::PSP ? Kind::Ppsspp : s == hub::System::Switch ? Kind::Lichii : Kind::Azahar; }
+Kind kind_for(hub::System s) { return s == hub::System::WiiU ? Kind::Cemu : s == hub::System::GC || s == hub::System::Wii ? Kind::Dolphin : s == hub::System::PS2 ? Kind::Pcsx2 : s == hub::System::PSP ? Kind::Ppsspp : s == hub::System::Switch ? Kind::Lichii : Kind::Azahar; }
 
 /* Pinned official releases. Azahar: github.com/azahar-emu/azahar (GPL-3.0), asset digest as published by GitHub.
  * Cemu: github.com/cemu-project/Cemu (MPL-2.0); GitHub lists no digest for the Windows zip, so the SHA-256 was
@@ -2485,6 +2485,173 @@ void prepare_dolphin(const std::string& install_dir, const DolphinPads& pads, co
 }
 void prepare_dolphin(const std::string& install_dir, const DolphinPads& pads) { prepare_dolphin(install_dir, pads, stored_profile("gc")); }
 
+/* ---- Wii controllers ----
+ * Which layout a Wii game plays as, and the WiimoteNew.ini that maps a pad to it. "auto" picks per game (see wii_prefers_controller);
+ * GameCube leaves the ports to prepare_dolphin's GameCube bindings instead. The Wiimote mapping is the "wii" profile (its controls,
+ * the same ones the Controllers page shows), and the keyboard fallback follows Dolphin's own default Wiimote keys on port 1. */
+WiiCtrl wii_prefers_controller(const hub::GameEntry& e) {
+    std::string p3 = e.serial.size() >= 3 ? e.serial.substr(0, 3) : std::string();
+    for (char& c : p3) if (c >= 'a' && c <= 'z') c = char(c - 32);
+    /* Games that play as a Wii Classic Controller: Mario Kart Wii (RM*), Super Smash Bros. Brawl (RSB), Xenoblade (SX4), Kirby's
+     * Epic Yarn (RMH), Donkey Kong Country Returns (SNC), New Super Mario Bros. Wii (STV), Mario Party (SJB/RSF), ... (disc IDs). */
+    static const char* const kClassic[] = {"RMC", "RSB", "SX4", "RMH", "SNC", "STV", "SJB", "RSF", "SLS", "RFE", "RDS", "S2L", "STN"};
+    for (const char* c : kClassic) if (p3 == c) return WiiCtrl::Classic;
+    /* 2D platformers that play best as a Sideways Wii Remote: New Super Mario Bros. Wii (SMN) ... */
+    static const char* const kSideways[] = {"SMN", "SF8", "SUK", "RKE", "R8P", "RWL", "SOM", "R7P", "SVX", "SMF"};
+    for (const char* c : kSideways) if (p3 == c) return WiiCtrl::Sideways;
+    return WiiCtrl::Nunchuk;
+}
+
+WiiCtrl wii_controller_for(const hub::GameEntry& e, const hub::gs::Values& resolved) {
+    auto it = resolved.find("wii.controller");
+    const std::string c = it == resolved.end() ? std::string() : it->second;
+    if (c == "nunchuk") return WiiCtrl::Nunchuk;
+    if (c == "sideways") return WiiCtrl::Sideways;
+    if (c == "classic") return WiiCtrl::Classic;
+    if (c == "gc") return WiiCtrl::GameCube;
+    return wii_prefers_controller(e);   // "auto" (the default) or an unknown value
+}
+
+std::string wii_controller_hint(WiiCtrl mode, const hub::GameEntry&) {
+    switch (mode) {
+    case WiiCtrl::Sideways: return "Plays as a Sideways Wii Remote (A = Jump/2, B = Run/1, LB/RB = Shake). Change under Game options > Controls.";
+    case WiiCtrl::Classic: return "Plays as a Wii Classic Controller (standard gamepad layout). Change under Game options > Controls.";
+    case WiiCtrl::GameCube: return "Plays as a GameCube controller (uses your GameCube bindings). Change under Game options > Controls.";
+    default: break;
+    }
+    return "Plays as a Wii Remote + Nunchuk (Right stick = pointer, Y = Shake, RT = B, LB/LT = C/Z). Change under Game options > Controls.";
+}
+
+/* WiimoteNew.ini (Wiimote1..4): the "wii" profile mapped onto one controller mode. Wiimote N is the Remote on RetroHub port N:
+ * the source stays on when a pad sits on that port (port 1 always on, like the GC pads), and the keyboard fallback rides along
+ * on port 1 (Dolphin's own default Wiimote keys). Sideways / Classic use fixed pad expressions: their bindings are a hand-tuned
+ * layout (A = jump on a sideways remote), not a relabeling of the profile's controls. */
+std::string dolphin_wiimote_ini(const std::string& in, const DolphinPads& pads, const hubctl::Profile& prof, WiiCtrl mode) {
+    std::string t = in;
+    const std::string kb = "DInput/0/Keyboard Mouse";
+    auto kb_term = [&kb](const char* kn) { return std::string("`") + kb + ":" + kn + "`"; };
+    auto pad_expr = [](const std::string& expr, bool sdl, int thresh) {
+        std::string v;
+        std::vector<hubctl::Term> terms;
+        if (hubctl::parse_expr(expr, thresh, &terms))
+            for (const auto& term : terms) { std::string n = sdl ? dolphin_sdl_name(term) : dolphin_xinput_name(term); if (!n.empty()) v += (v.empty() ? "" : " | ") + n; }
+        return v;
+    };
+    auto join_or = [](const std::string& a, const std::string& b) { return a.empty() ? b : b.empty() ? a : a + " | " + b; };
+    auto prof_val = [&](const char* ctl, bool sdl, int port) {   // a profile control -> the device binding (+ the keyboard key on port 1)
+        std::string v;
+        auto it = prof.buttons.find(ctl);
+        if (it != prof.buttons.end()) v = pad_expr(it->second, sdl, prof.axis_threshold);
+        if (port == 0) {
+            auto kit = prof.keys.find(ctl);
+            std::vector<int> codes;
+            if (kit != prof.keys.end() && hubctl::parse_keys(kit->second, &codes))
+                for (int c : codes) { std::string kn = dolphin_key_name(hubctl::key_name(c)); if (!kn.empty()) v = join_or(v, kb_term(kn.c_str())); }
+        }
+        return v;
+    };
+    for (int i = 0; i < 4; ++i) {
+        const std::string sec = "Wiimote" + std::to_string(i + 1);
+        if (mode == WiiCtrl::GameCube) { t = hubui::ini_set(t, sec, "Source", "0"); continue; }   // the SI ports hold the GameCube pads (dolphin_ini_ports)
+        const bool active = (i == 0 || pads.xinput[i] || !pads.dev[i].empty());
+        const std::string dev = pads.dev[i].empty() ? "XInput/" + std::to_string(i) + "/Gamepad" : pads.dev[i];
+        const bool sdl = dev.compare(0, 4, "SDL/") == 0;
+        t = hubui::ini_set(t, sec, "Source", active ? "1" : "0");
+        t = hubui::ini_set(t, sec, "Device", dev);
+        t = hubui::ini_set(t, sec, "Options/Sideways Wiimote", mode == WiiCtrl::Sideways ? "True" : "False");
+        t = hubui::ini_set(t, sec, "Extension", mode == WiiCtrl::Nunchuk ? "Nunchuk" : mode == WiiCtrl::Classic ? "Classic" : "None");
+        auto fixed = [&](const char* expr, const char* kn) { return join_or(pad_expr(expr, sdl, prof.axis_threshold), kn && i == 0 ? kb_term(kn) : std::string()); };
+        if (mode == WiiCtrl::Nunchuk) {   // the profile's own controls: A / B / 1 / 2 / + / - / HOME, D-pad, C & Z, stick, pointer, shake
+            static const struct { const char* ctl, *key; } btn[] = {
+                {"a", "Buttons/A"}, {"b", "Buttons/B"}, {"one", "Buttons/1"}, {"two", "Buttons/2"},
+                {"plus", "Buttons/+"}, {"minus", "Buttons/-"}, {"home", "Buttons/Home"}};
+            for (const auto& m : btn) t = hubui::ini_set(t, sec, m.key, prof_val(m.ctl, sdl, i));
+            static const struct { const char* ctl, *key; } dp[] = {
+                {"dpad_up", "D-Pad/Up"}, {"dpad_down", "D-Pad/Down"}, {"dpad_left", "D-Pad/Left"}, {"dpad_right", "D-Pad/Right"}};
+            for (const auto& m : dp) t = hubui::ini_set(t, sec, m.key, prof_val(m.ctl, sdl, i));
+            t = hubui::ini_set(t, sec, "Nunchuk/Buttons/C", prof_val("c", sdl, i));
+            t = hubui::ini_set(t, sec, "Nunchuk/Buttons/Z", prof_val("z", sdl, i));
+            static const struct { const char* ctl, *key; } st[] = {
+                {"stick_up", "Nunchuk/Stick/Up"}, {"stick_down", "Nunchuk/Stick/Down"}, {"stick_left", "Nunchuk/Stick/Left"}, {"stick_right", "Nunchuk/Stick/Right"}};
+            for (const auto& m : st) t = hubui::ini_set(t, sec, m.key, prof_val(m.ctl, sdl, i));
+            static const struct { const char* ctl, *key; } ir[] = {
+                {"ir_up", "IR/Up"}, {"ir_down", "IR/Down"}, {"ir_left", "IR/Left"}, {"ir_right", "IR/Right"}};
+            for (const auto& m : ir) t = hubui::ini_set(t, sec, m.key, prof_val(m.ctl, sdl, i));
+            for (const char* ax : {"X", "Y", "Z"}) {   // one shake binding drives both the Remote and the Nunchuk
+                t = hubui::ini_set(t, sec, std::string("Shake/") + ax, prof_val("shake", sdl, i));
+                t = hubui::ini_set(t, sec, std::string("Nunchuk/Shake/") + ax, prof_val("shake", sdl, i));
+            }
+            t = hubui::ini_set(t, sec, "IR/Auto Hide", "True");
+            t = hubui::ini_set(t, sec, "IR/Relative Input", "False");
+            /* A deadzone is only written when the player set one (0 = Dolphin's own default). */
+            for (const auto& dz : {std::make_pair("main_stick", "Nunchuk/Stick"), std::make_pair("ir_stick", "IR")}) {
+                auto it = prof.analogs.find(dz.first);
+                if (it != prof.analogs.end() && it->second.deadzone > 0) t = hubui::ini_set(t, sec, std::string(dz.second) + "/Dead Zone", fmt_g(it->second.deadzone * 100));
+            }
+        } else if (mode == WiiCtrl::Sideways) {
+            /* Remote turned on its side: the face buttons are jump/run, the shoulder buttons shake, the pointer aims up/down/left/right. */
+            t = hubui::ini_set(t, sec, "Buttons/2", fixed("a", "X"));
+            t = hubui::ini_set(t, sec, "Buttons/1", fixed("x|b", "Z"));
+            t = hubui::ini_set(t, sec, "Buttons/A", fixed("y", "C"));
+            t = hubui::ini_set(t, sec, "Buttons/B", fixed("righttrigger|lefttrigger", "S"));
+            t = hubui::ini_set(t, sec, "Buttons/+", fixed("start", "RETURN"));
+            t = hubui::ini_set(t, sec, "Buttons/-", fixed("back", "BACK"));
+            t = hubui::ini_set(t, sec, "Buttons/Home", fixed("guide", "H"));
+            static const struct { const char* expr, *kbk, *key; } dp[] = {
+                {"dpup|lefty-", "UP", "D-Pad/Up"}, {"dpdown|lefty+", "DOWN", "D-Pad/Down"},
+                {"dpleft|leftx-", "LEFT", "D-Pad/Left"}, {"dpright|leftx+", "RIGHT", "D-Pad/Right"}};
+            for (const auto& m : dp) t = hubui::ini_set(t, sec, m.key, fixed(m.expr, m.kbk));
+            for (const char* ax : {"X", "Y", "Z"}) t = hubui::ini_set(t, sec, std::string("Shake/") + ax, fixed("rightshoulder|leftshoulder", "SPACE"));
+            static const struct { const char* expr, *key; } ir[] = {
+                {"righty-", "IR/Up"}, {"righty+", "IR/Down"}, {"rightx-", "IR/Left"}, {"rightx+", "IR/Right"}};
+            for (const auto& m : ir) t = hubui::ini_set(t, sec, m.key, fixed(m.expr, nullptr));
+            t = hubui::ini_set(t, sec, "IR/Auto Hide", "True");
+        } else {   // Classic Controller: a standard gamepad by position (the profile's layout), Dolphin's Classic/* keys
+            t = hubui::ini_set(t, sec, "Classic/Buttons/A", fixed("b", "X"));
+            t = hubui::ini_set(t, sec, "Classic/Buttons/B", fixed("a", "Z"));
+            t = hubui::ini_set(t, sec, "Classic/Buttons/X", fixed("y", "S"));
+            t = hubui::ini_set(t, sec, "Classic/Buttons/Y", fixed("x", "C"));
+            t = hubui::ini_set(t, sec, "Classic/Buttons/ZL", fixed("leftshoulder", "1"));
+            t = hubui::ini_set(t, sec, "Classic/Buttons/ZR", fixed("rightshoulder", "2"));
+            t = hubui::ini_set(t, sec, "Classic/Triggers/L", fixed("lefttrigger", "Q"));
+            t = hubui::ini_set(t, sec, "Classic/Triggers/R", fixed("righttrigger", "W"));
+            t = hubui::ini_set(t, sec, "Classic/Triggers/L-Analog", fixed("lefttrigger", nullptr));
+            t = hubui::ini_set(t, sec, "Classic/Triggers/R-Analog", fixed("righttrigger", nullptr));
+            t = hubui::ini_set(t, sec, "Classic/Buttons/+", fixed("start", "RETURN"));
+            t = hubui::ini_set(t, sec, "Classic/Buttons/-", fixed("back", "BACK"));
+            t = hubui::ini_set(t, sec, "Classic/Buttons/Home", fixed("guide", "H"));
+            t = hubui::ini_set(t, sec, "Buttons/Home", fixed("guide", "H"));   // the Remote's own HOME still opens the Wii menu
+            static const struct { const char* expr, *key; } dp[] = {
+                {"dpup", "Classic/D-Pad/Up"}, {"dpdown", "Classic/D-Pad/Down"}, {"dpleft", "Classic/D-Pad/Left"}, {"dpright", "Classic/D-Pad/Right"}};
+            for (const auto& m : dp) t = hubui::ini_set(t, sec, m.key, fixed(m.expr, nullptr));
+            static const struct { const char* expr, *kbk, *key; } ls[] = {
+                {"lefty-", "UP", "Classic/Left Stick/Up"}, {"lefty+", "DOWN", "Classic/Left Stick/Down"},
+                {"leftx-", "LEFT", "Classic/Left Stick/Left"}, {"leftx+", "RIGHT", "Classic/Left Stick/Right"}};
+            for (const auto& m : ls) t = hubui::ini_set(t, sec, m.key, fixed(m.expr, m.kbk));
+            static const struct { const char* expr, *key; } rs[] = {
+                {"righty-", "Classic/Right Stick/Up"}, {"righty+", "Classic/Right Stick/Down"},
+                {"rightx-", "Classic/Right Stick/Left"}, {"rightx+", "Classic/Right Stick/Right"}};
+            for (const auto& m : rs) t = hubui::ini_set(t, sec, m.key, fixed(m.expr, nullptr));
+        }
+        t = hubui::ini_set(t, sec, "Rumble/Motor", "`Motor L`|`Motor R`");
+    }
+    return t;
+}
+
+/* A Wii launch of a managed Dolphin: the GameCube setup every launch (its defaults, pad mappings and memory card slots), then the
+ * Wiimote mapping for this game's controller mode. The SI ports are emptied for the Wiimote modes (the Remote is an emulated
+ * Bluetooth device, not an SI device); GameCube keeps the pads prepare_dolphin just plugged in. */
+void prepare_dolphin_wii(const std::string& install_dir, const DolphinPads& pads, const hubctl::Profile& wii_profile, const hubctl::Profile& gc_profile, WiiCtrl mode) {
+    prepare_dolphin(install_dir, pads, gc_profile);
+    const std::string wm = join(install_dir, "User\\Config\\WiimoteNew.ini");
+    write_text(wm, dolphin_wiimote_ini(read_text(wm), pads, wii_profile, mode));
+    const std::string ini = join(install_dir, "User\\Config\\Dolphin.ini");
+    std::string t = hubui::ini_set(read_text(ini), "Core", "WiiSDCard", "True");   // in-game manuals and save data on the SD card
+    if (mode != WiiCtrl::GameCube)
+        for (int i = 0; i < 4; ++i) t = hubui::ini_set(t, "Core", "SIDevice" + std::to_string(i), "0");
+    write_text(ini, t);
+}
+
 /* True when a process whose image is exactly this file is running (is_running matches the bare file name, so an unrelated
  * Dolphin.exe elsewhere would wrongly keep an old download alive and make the cleanup depend on what else runs). */
 #if RH_WIN
@@ -2552,12 +2719,21 @@ std::string dolphin_card_root(const std::string& install_dir, const std::string&
     return join(install_dir, "User\\GC\\RetroHub\\" + k);
 }
 
+std::string dolphin_wii_nand_root(const std::string& install_dir) {
+    return join(install_dir, "User\\Wii");
+}
+
 /* ---- per-game settings (src/common/game_settings.h): applied just before each launch ---- */
-std::string dolphin_gfx_apply(const std::string& in, const hub::gs::Values& v) {
+std::string dolphin_gfx_apply(const std::string& in, const hub::gs::Values& v, bool is_wii) {
     std::string t = in;
     auto g = [&](const char* k, const char* d) { auto i = v.find(k); return i == v.end() ? std::string(d) : i->second; };
-    t = hubui::ini_set(t, "Settings", "InternalResolution", g("gc.res", "2"));
-    t = hubui::ini_set(t, "Settings", "wideScreenHack", g("gc.widescreen", "false") == "true" ? "True" : "False");
+    if (is_wii) {
+        t = hubui::ini_set(t, "Settings", "InternalResolution", g("wii.res", "2"));
+        t = hubui::ini_set(t, "Settings", "wideScreenHack", "False");   // Wii picks its aspect up from SYSCONF.IPL.AR (see dolphin_wii_args)
+    } else {
+        t = hubui::ini_set(t, "Settings", "InternalResolution", g("gc.res", "2"));
+        t = hubui::ini_set(t, "Settings", "wideScreenHack", g("gc.widescreen", "false") == "true" ? "True" : "False");
+    }
     return t;
 }
 
@@ -2591,11 +2767,11 @@ std::string cemu_settings_apply(const std::string& in, const hub::gs::Values& v)
     return t;
 }
 
-void apply_game_settings(Kind k, const std::string& install_dir, const hub::gs::Values& v) {
+void apply_game_settings(Kind k, const std::string& install_dir, const hub::gs::Values& v, hub::System sys) {
     if (k == Kind::Dolphin) {
         std::string f = join(install_dir, "User\\Config\\GFX.ini");
         make_dirs(join(install_dir, "User\\Config"));
-        write_text(f, dolphin_gfx_apply(read_text(f), v));
+        write_text(f, dolphin_gfx_apply(read_text(f), v, sys == hub::System::Wii));
     } else if (k == Kind::Azahar) {
         std::string d = join(install_dir, "user\\config");
         make_dirs(d);
@@ -2956,6 +3132,13 @@ std::string dolphin_args(const std::string& game, bool fullscreen, const std::st
            quote("Dolphin.Core.GCIFolderAPathOverride=" + gci) + " -e " + quote(game);
 }
 
+std::string dolphin_wii_args(const std::string& game, bool fullscreen, bool widescreen_16_9, int volume) {
+    return std::string("-b -C Dolphin.Display.Fullscreen=") + (fullscreen ? "True" : "False") +
+           " -C SYSCONF.IPL.AR=" + (widescreen_16_9 ? "1" : "0") +
+           (volume >= 0 ? " -C Dolphin.DSP.Volume=" + std::to_string(volume > 100 ? 100 : volume) : std::string()) +
+           " -e " + quote(game);
+}
+
 std::string azahar_args(const std::string& game, bool fullscreen, const std::string& extra) {
     return std::string(fullscreen ? "-f " : "-w ") + (extra.empty() ? "" : extra + " ") + quote(game);   // the game path must be the last argument
 }
@@ -3235,6 +3418,14 @@ SaveSession begin_session(const hub::GameEntry& e, const Install& inst, const st
         s.emu_root = dolphin_card_root(inst.dir, e.key);   // <install>\User\GC\RetroHub\<game>\GCI  <->  <vault>\gc\<game>\battery\GCI
         s.rels = {"GCI"};
         make_dirs(join(s.emu_root, "GCI"));
+    } else if (e.system == hub::System::Wii) {
+        if (inst.dir.empty()) return s;
+        std::string rel = hub::wii_save_rel(e.serial);
+        if (rel.empty()) return s;
+        s.emu_root = dolphin_wii_nand_root(inst.dir);   // <install>\User\Wii\title\00010000\<lo>\data <-> <vault>\wii\<game>\battery\data
+        s.rels = {rel};
+        s.vault_rels = {"data"};
+        make_dirs(join(s.emu_root, rel));
     } else {
         return s;
     }

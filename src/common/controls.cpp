@@ -25,7 +25,7 @@ const char* button_name(int i) { return i >= 0 && i < kNumButtons ? kButtons[i] 
 const char* axis_name(int i) { return i >= 0 && i < kNumAxes ? kAxes[i] : ""; }
 
 const std::vector<std::string>& systems() {
-    static const std::vector<std::string> v = {"n64", "retro", "ps1", "gc", "wiiu", "3ds", "ps2", "nes", "snes", "psp", "switch", "switch2"};
+    static const std::vector<std::string> v = {"n64", "retro", "ps1", "gc", "wii", "wiiu", "3ds", "ps2", "nes", "snes", "psp", "switch", "switch2"};
     return v;
 }
 bool is_system(const std::string& s) { return std::find(systems().begin(), systems().end(), s) != systems().end(); }
@@ -36,6 +36,7 @@ std::string system_key(hub::System s) {
         case hub::System::GBA: case hub::System::GB: case hub::System::GBC: case hub::System::NDS: return "retro";
         case hub::System::PS1: return "ps1";
         case hub::System::GC: return "gc";
+        case hub::System::Wii: return "wii";
         case hub::System::WiiU: return "wiiu";
         case hub::System::N3DS: return "3ds";
         case hub::System::PS2: return "ps2";
@@ -84,6 +85,16 @@ const std::vector<ControlInfo>& controls_for(const std::string& sys_in) {
                 {"main_left", "Stick left", false}, {"main_right", "Stick right", false}, {"c_up", "C-stick up", false},
                 {"c_down", "C-stick down", false}, {"c_left", "C-stick left", false}, {"c_right", "C-stick right", false},
                 {"main_stick", "Main stick (deadzone)", true}, {"c_stick", "C-stick (deadzone)", true}}},
+        {"wii", {{"a", "A", false}, {"b", "B", false}, {"one", "1", false}, {"two", "2", false},
+                 {"plus", "+", false}, {"minus", "-", false}, {"home", "HOME", false},
+                 {"c", "Nunchuk C", false}, {"z", "Nunchuk Z", false}, {"shake", "Shake", false},
+                 {"dpad_up", "D-pad up", false}, {"dpad_down", "D-pad down", false},
+                 {"dpad_left", "D-pad left", false}, {"dpad_right", "D-pad right", false},
+                 {"stick_up", "Stick up", false}, {"stick_down", "Stick down", false},
+                 {"stick_left", "Stick left", false}, {"stick_right", "Stick right", false},
+                 {"ir_up", "Pointer up", false}, {"ir_down", "Pointer down", false},
+                 {"ir_left", "Pointer left", false}, {"ir_right", "Pointer right", false},
+                 {"main_stick", "Stick (deadzone)", true}, {"ir_stick", "Pointer (deadzone)", true}}},
         {"wiiu", {{"a", "A", false}, {"b", "B", false}, {"x", "X", false}, {"y", "Y", false}, {"l", "L", false}, {"r", "R", false},
                   {"zl", "ZL", false}, {"zr", "ZR", false}, {"plus", "+", false}, {"minus", "-", false}, {"dpup", "D-pad up", false},
                   {"dpdown", "D-pad down", false}, {"dpleft", "D-pad left", false}, {"dpright", "D-pad right", false},
@@ -162,6 +173,14 @@ Profile default_profile(const std::string& sys) {
            {"r_analog", "righttrigger"}, {"dpad_up", "dpup"}, {"dpad_down", "dpdown"}, {"dpad_left", "dpleft"}, {"dpad_right", "dpright"}});
         p.analogs["main_stick"] = {"", "", 0.0, 1.0};   // 0 = leave Dolphin's own default (nothing is written)
         p.analogs["c_stick"] = {"", "", 0.0, 1.0};
+    } else if (sys == "wii") {
+        B({{"a", "a"}, {"b", "righttrigger"}, {"one", "x"}, {"two", "b"}, {"plus", "start"}, {"minus", "back"},
+           {"home", "guide"}, {"c", "leftshoulder"}, {"z", "lefttrigger"}, {"shake", "y"},
+           {"dpad_up", "dpup"}, {"dpad_down", "dpdown"}, {"dpad_left", "dpleft"}, {"dpad_right", "dpright"},
+           {"stick_up", "lefty-"}, {"stick_down", "lefty+"}, {"stick_left", "leftx-"}, {"stick_right", "leftx+"},
+           {"ir_up", "righty-"}, {"ir_down", "righty+"}, {"ir_left", "rightx-"}, {"ir_right", "rightx+"}});
+        p.analogs["main_stick"] = {"", "", 0.0, 1.0};   // 0 = leave Dolphin's own default
+        p.analogs["ir_stick"] = {"", "", 0.0, 1.0};
     } else if (sys == "wiiu") {
         B({{"a", "b"}, {"b", "a"}, {"x", "y"}, {"y", "x"}, {"l", "leftshoulder"}, {"r", "rightshoulder"}, {"zl", "lefttrigger"},
            {"zr", "righttrigger"}, {"plus", "start"}, {"minus", "back"}, {"dpup", "dpup"}, {"dpdown", "dpdown"}, {"dpleft", "dpleft"},
@@ -205,6 +224,12 @@ Profile default_profile(const std::string& sys) {
         K({{"a", "x"}, {"b", "z"}, {"x", "c"}, {"y", "s"}, {"z", "d"}, {"start", "return"}, {"main_up", "up"}, {"main_down", "down"},
            {"main_left", "left"}, {"main_right", "right"}, {"c_up", "i"}, {"c_down", "k"}, {"c_left", "j"}, {"c_right", "l"},
            {"l", "q"}, {"r", "w"}, {"dpad_up", "t"}, {"dpad_down", "g"}, {"dpad_left", "f"}, {"dpad_right", "h"}});
+    } else if (sys == "wii") {
+        K({{"a", "x"}, {"b", "z"}, {"one", "1"}, {"two", "2"}, {"plus", "return"}, {"minus", "backspace"},
+           {"home", "h"}, {"c", "c"}, {"z", "lshift"}, {"shake", "space"},
+           {"stick_up", "w"}, {"stick_down", "s"}, {"stick_left", "a"}, {"stick_right", "d"},
+           {"dpad_up", "up"}, {"dpad_down", "down"}, {"dpad_left", "left"}, {"dpad_right", "right"},
+           {"ir_up", "i"}, {"ir_down", "k"}, {"ir_left", "j"}, {"ir_right", "l"}});
     }
     return p;
 }
@@ -269,7 +294,7 @@ const std::vector<KeyDef>& key_defs() {
 const std::vector<ControlInfo>& key_controls_for(const std::string& sys) {
     static std::map<std::string, std::vector<ControlInfo>> m;
     static const std::vector<ControlInfo> none;
-    if (sys != "n64" && sys != "retro" && sys != "ps1" && sys != "gc" && sys != "nes" && sys != "snes") return none;
+    if (sys != "n64" && sys != "retro" && sys != "ps1" && sys != "gc" && sys != "wii" && sys != "nes" && sys != "snes") return none;
     auto it = m.find(sys);
     if (it != m.end()) return it->second;
     std::vector<ControlInfo> v;

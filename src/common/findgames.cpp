@@ -17,7 +17,7 @@
 namespace hub { namespace fg {
 
 const char* sys_label(int s) {
-    static const char* const n[kSysCount] = {"N64", "GameCube", "GBA", "Game Boy", "GBC", "DS", "3DS", "Wii U", "PS2", "PlayStation", "NES", "SNES"};
+    static const char* const n[kSysCount] = {"N64", "GameCube", "GBA", "Game Boy", "GBC", "DS", "3DS", "Wii U", "PS2", "PlayStation", "NES", "SNES", "Wii"};
     return s >= 0 && s < kSysCount ? n[s] : "";
 }
 
@@ -25,7 +25,7 @@ int classify_ext(const std::string& e) {
     struct M { const char* ext; int sys; };
     static const M map[] = {
         {".z64", N64}, {".v64", N64}, {".n64", N64},
-        {".gcm", GC}, {".iso", GC}, {".rvz", GC}, {".gcz", GC}, {".ciso", GC}, {".wbfs", GC},
+        {".gcm", GC}, {".iso", GC}, {".rvz", GC}, {".gcz", GC}, {".ciso", GC}, {".wia", GC}, {".wbfs", WII},
         {".nes", NES}, {".sfc", SNES}, {".smc", SNES}, {".gba", GBA}, {".gb", GB}, {".gbc", GBC}, {".nds", NDS},
         {".3ds", N3DS}, {".cci", N3DS}, {".cia", N3DS}, {".cxi", N3DS},
         {".wua", WIIU}, {".wud", WIIU}, {".wux", WIIU},

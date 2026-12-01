@@ -412,7 +412,7 @@ void gs_draw_defaults_area() {
     section_title("Game defaults");
     text_wrapped_disabled("Defaults for every game of a system. Any game can override them on the Settings tab of its page. Saved in your save vault, so they follow you to every PC.");
     ImGui::Dummy(ImVec2(0, sp(0.5f)));
-    static const char* const sysl[] = {"n64", "gc", "wiiu", "3ds", "nds", "ps1", "ps2", "psp", "gba", "gb", "gbc", "nes", "snes", "switch", "switch2"};   // console ids: Switch 2 right after Switch
+    static const char* const sysl[] = {"n64", "gc", "wii", "wiiu", "3ds", "nds", "ps1", "ps2", "psp", "gba", "gb", "gbc", "nes", "snes", "switch", "switch2"};   // console ids: Switch 2 right after Switch
     const int nsys = (int)(sizeof(sysl) / sizeof(sysl[0]));
     static int cur = 0;
     if (const char* s = g_headless ? std::getenv("HUB_SHOT_GS_SYS") : nullptr) {   // screenshot aid: a console id of sysl ("ps1", "switch2") or an index into it

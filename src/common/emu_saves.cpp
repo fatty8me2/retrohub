@@ -115,6 +115,23 @@ std::string wiiu_save_rel(uint64_t t) {
     return "usr/save/" + hex8(uint32_t(t >> 32)) + "/" + hex8(uint32_t(t & 0xFFFFFFFFu));
 }
 
+std::string wii_title_id_lo(const std::string& serial) {
+    if (serial.size() < 4) return "";
+    uint32_t bytes[4];
+    for (int i = 0; i < 4; ++i) {
+        unsigned char c = (unsigned char)serial[(size_t)i];
+        if (c >= 'a' && c <= 'z') c = (unsigned char)(c - 'a' + 'A');   // ASCII only
+        if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) return "";
+        bytes[i] = c;
+    }
+    return hex8((bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3]);
+}
+
+std::string wii_save_rel(const std::string& serial) {
+    std::string lo = wii_title_id_lo(serial);
+    return lo.empty() ? std::string() : "title/00010000/" + lo + "/data";
+}
+
 std::string xml_decode_entities(const std::string& in) {
     static const struct { const char* ent; size_t len; char ch; } kEnt[] = {
         {"&amp;", 5, '&'}, {"&lt;", 4, '<'}, {"&gt;", 4, '>'}, {"&quot;", 6, '"'}, {"&apos;", 6, '\''}};

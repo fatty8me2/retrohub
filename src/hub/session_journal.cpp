@@ -517,6 +517,7 @@ bool derive(const Entry& e, const Config& cfg, Entry* out, std::string* why) {
     else if (sys == hub::System::PSP) root = join_path(dir, native_rel("memstick\\PSP"));
     else if (sys == hub::System::Switch) root = hubemu::lichii_user_dir(dir);
     else if (sys == hub::System::GC) root = hubemu::dolphin_card_root(dir, e.game_key);
+    else if (sys == hub::System::Wii) root = hubemu::dolphin_wii_nand_root(dir);
     if (root.empty() || !same_path(root, s.emu_root)) { *why = "the emulator's save folder is not where it was"; return false; }
     s.emu_root = root;
     s.battery = battery;

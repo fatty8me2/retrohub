@@ -1,6 +1,9 @@
 #include "clip.h"
 
 #include "plat/plat.h"
+#if !RH_WIN
+#include "clip_mac.h"
+#endif
 #if RH_WIN
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -168,15 +171,23 @@ bool write_thumb(const Snapshot& s, const std::string& path) {
 }  // namespace
 
 #if !RH_WIN
-/* macOS: the MP4 encoder / verifier (Media Foundation on Windows) is not ported yet (lane 8, VideoToolbox). Explicit failure, no fake success. */
-bool write_mp4(const Snapshot&, const std::string&, std::string* err) {
-    if (err) *err = "clip saving is not supported on this platform yet";
-    return false;
+/* macOS: AVFoundation back end in clip_mac.mm; the part-file / rename / thumbnail steps are the same as the Windows writer. */
+bool write_mp4(const Snapshot& snap, const std::string& path, std::string* err) {
+    auto fail = [&](const std::string& m) { if (err) *err = m; return false; };
+    if (snap.frames.empty() || snap.w < 2 || snap.h < 2) return fail("nothing recorded yet");
+    std::filesystem::path fp = std::filesystem::u8path(path);
+    std::error_code ec;
+    if (fp.has_parent_path()) std::filesystem::create_directories(fp.parent_path(), ec);
+    std::filesystem::path part = fp; part += ".part";
+    std::filesystem::remove(part, ec);
+    if (!mac_encode_mp4(snap, part.string(), err)) { std::filesystem::remove(part, ec); return false; }
+    std::filesystem::remove(fp, ec);
+    std::filesystem::rename(part, fp, ec);
+    if (ec) return fail("could not move the clip into place");
+    write_thumb(snap, path + ".jpg");
+    return true;
 }
-bool probe_mp4(const std::string&, Info*, std::string* err) {
-    if (err) *err = "clip verification is not supported on this platform yet";
-    return false;
-}
+bool probe_mp4(const std::string& path, Info* out, std::string* err) { return mac_probe_mp4(path, out, err); }
 #else
 bool write_mp4(const Snapshot& snap, const std::string& path, std::string* err) {
     auto fail = [&](const std::string& m) { if (err) *err = m; return false; };
@@ -325,7 +336,11 @@ bool Recorder::request_save(std::time_t t, std::string* msg) {
     if (th_.joinable()) th_.join();
     Snapshot s = ring_.snapshot();
     if (s.frames.size() < (size_t)std::max(1.0, s.fps)) return fail("Not enough footage yet");
+    #if RH_WIN
     std::string path = dir_ + "\\" + clip_name(t);
+#else
+    std::string path = dir_ + "/" + clip_name(t);
+#endif
     busy_ = true; done_ = false;
     th_ = std::thread([this, s = std::move(s), path]() mutable {
         std::string e;

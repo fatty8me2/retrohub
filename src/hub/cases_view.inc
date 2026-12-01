@@ -93,7 +93,7 @@ bool cases_on() { return lib_layout() == LibLayout::Cases; }
 const char* sys_short_c(hub::System s) {
     switch (s) {
         case hub::System::N64: return "N64"; case hub::System::GBA: return "GBA"; case hub::System::GB: return "GB"; case hub::System::GBC: return "GBC";
-        case hub::System::GC: return "GC"; case hub::System::N3DS: return "3DS"; case hub::System::WiiU: return "Wii U"; case hub::System::NDS: return "DS";
+        case hub::System::GC: return "GC"; case hub::System::Wii: return "Wii"; case hub::System::N3DS: return "3DS"; case hub::System::WiiU: return "Wii U"; case hub::System::NDS: return "DS";
         case hub::System::PS1: return "PS1"; case hub::System::PS2: return "PS2"; case hub::System::NES: return "NES"; case hub::System::SNES: return "SNES";
         case hub::System::PSP: return "PSP"; case hub::System::Switch: return "SWITCH"; default: return "?";
     }
@@ -162,7 +162,7 @@ SDL_Texture* cases_load_tex(const std::string& path, int* w, int* h) {
     return t;
 }
 /* The consoles whose covers have a full scan (GameTDB coverfull): GameCube, Wii U, DS, 3DS. */
-bool cases_has_full(hub::System s) { return s == hub::System::GC || s == hub::System::WiiU || s == hub::System::NDS || s == hub::System::N3DS; }
+bool cases_has_full(hub::System s) { return s == hub::System::GC || s == hub::System::Wii || s == hub::System::WiiU || s == hub::System::NDS || s == hub::System::N3DS; }
 /* HUB_SHOT_FULLCOVER=<png>: a synthetic full cover (back | spine | front) for headless screenshots; nullptr otherwise. */
 SDL_Texture* cases_shot_full(int* w, int* h) {
     if (!g_headless) return nullptr;

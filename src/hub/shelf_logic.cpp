@@ -21,6 +21,7 @@ Media media_for(const std::string& s) {
     if (s == "ps1") return Media::Ps1Jewel;
     if (s == "ps2") return Media::Ps2Case;
     if (s == "gc") return Media::GcCase;
+    if (s == "wii") return Media::WiiCase;
     if (s == "wiiu") return Media::WiiUCase;
     if (s == "psp") return Media::PspCase;
     if (s == "switch") return Media::SwitchCase;
@@ -41,6 +42,7 @@ const char* media_key(Media m) {
         case Media::Ps1Jewel: return "ps1-jewel";
         case Media::Ps2Case: return "ps2-case";
         case Media::GcCase: return "gc-case";
+        case Media::WiiCase: return "wii-case";
         case Media::WiiUCase: return "wiiu-case";
         case Media::PspCase: return "psp-case";
         case Media::SwitchCase: return "switch-case";
@@ -64,6 +66,7 @@ Dims base_dims(Media m) {
         case Media::Ps1Jewel: return {0.74f, 0.80f, 0.145f, spine};
         case Media::Ps2Case:  return {0.70f, 1.00f, 0.17f, spine};
         case Media::GcCase:   return {0.62f, 0.84f, 0.155f, spine};
+        case Media::WiiCase:  return {0.72f, 0.98f, 0.165f, spine};
         case Media::WiiUCase: return {0.74f, 0.98f, 0.17f, spine};
         case Media::PspCase:  return {0.54f, 0.76f, 0.145f, spine};
         case Media::SwitchCase: return {0.52f, 0.90f, 0.12f, spine};

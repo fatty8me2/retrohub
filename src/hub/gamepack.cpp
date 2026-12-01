@@ -176,6 +176,7 @@ std::string console_alias(const std::string& name) {
     static const char* map[][2] = {
         {"n64", "n64"}, {"nintendo64", "n64"},
         {"gc", "gc"}, {"ngc", "gc"}, {"gamecube", "gc"}, {"nintendogamecube", "gc"},
+        {"wii", "wii"}, {"nintendowii", "wii"}, {"rvl", "wii"},
         {"wiiu", "wiiu"}, {"nintendowiiu", "wiiu"},
         {"3ds", "3ds"}, {"n3ds", "3ds"}, {"nintendo3ds", "3ds"},
         {"nds", "nds"}, {"ds", "nds"}, {"nintendods", "nds"},

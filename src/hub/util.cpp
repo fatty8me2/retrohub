@@ -293,6 +293,7 @@ void system_colors(hub::System s, ImU32* a, ImU32* b) {
         case hub::System::GBC: *a = IM_COL32(0, 120, 125, 255); *b = IM_COL32(60, 200, 180, 255); break;
         case hub::System::GB: *a = IM_COL32(85, 100, 40, 255); *b = IM_COL32(150, 175, 70, 255); break;
         case hub::System::N3DS: *a = IM_COL32(170, 25, 55, 255); *b = IM_COL32(235, 90, 105, 255); break;
+        case hub::System::Wii: *a = IM_COL32(78, 138, 175, 255); *b = IM_COL32(145, 215, 240, 255); break;
         case hub::System::WiiU: *a = IM_COL32(0, 100, 170, 255); *b = IM_COL32(60, 190, 230, 255); break;
         case hub::System::NDS: *a = IM_COL32(184, 108, 16, 255); *b = IM_COL32(242, 190, 76, 255); break;
         case hub::System::NES: *a = IM_COL32(150, 30, 35, 255); *b = IM_COL32(225, 95, 80, 255); break;

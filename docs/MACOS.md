@@ -48,7 +48,7 @@ tests green: push the branch and check the Windows CI run (`.github/workflows/ci
 | 6 | `src/hub`: process spawn (posix_spawn + process groups), named pipes -> Unix sockets, data folders, toasts, window focus | |
 | 7 | External emulators: macOS pins + config paths for Dolphin, PCSX2, PPSSPP, Azahar, Cemu, Lichii (official macOS arm64 build), Fritchii (build from source), Hookshot (check) | |
 | 8 | `src/stream` (Media Foundation -> VideoToolbox) | |
-| 9 | Packaging: `.app`, codesign + notarization, updater, release script | |
+| 9 | Packaging: `.app` + `.dmg`, ad-hoc signing, notarization hooks (`scripts/package-macos.sh`); updater install + release script still to do | partly done |
 
 ## N64 on macOS
 
@@ -139,3 +139,54 @@ qa/gb_gba_synctest.sh build-mac                                                 
 `retrorun` no longer hard-codes `\` when it builds the `.srm`, `.state`, `.png`, `.json` and screenshot paths (`plat::kSep`). The QA script is
 not registered in CTest yet: add `add_test(NAME gb_gba_synctest COMMAND bash ${CMAKE_SOURCE_DIR}/qa/gb_gba_synctest.sh ${CMAKE_BINARY_DIR})`
 under `if(APPLE)` with `SKIP_RETURN_CODE 77`.
+
+
+## Packaging
+
+```
+scripts/package-macos.sh build-mac-pkg      # builds, fetches cores, builds the N64 plugins, assembles + signs the .app, makes the .dmg
+scripts/package-macos.sh build-mac-pkg --skip-build [--no-dmg]
+```
+
+Output: `<build>/package/RetroHub.app` and `<build>/package/RetroHub-macos-arm64.dmg` (the asset name `src/hub/updater.cpp` expects; the dmg
+holds the app and an `/Applications` symlink). The script builds `RetroHub retrorun n64run streamrun mupen64plus_core mgba_link_libretro
+sameboy_rb_libretro beetle_psx_libretro`, runs `scripts/fetch-cores.sh` and, if the three plugins are missing from `<build>/bin/emu`,
+`scripts/build-n64-plugins-mac.sh`. Windows packaging is untouched.
+
+**Bundle layout** (the Windows exe-relative layout, so no path code differs; `hub::exe_dir()` is `Contents/MacOS/`):
+
+```
+RetroHub.app/Contents/
+  Info.plist  PkgInfo
+  MacOS/  RetroHub retrorun n64run streamrun            (rpath @executable_path/../Frameworks)
+          cores/*_libretro.dylib   cores/info -> ../../Resources/rh/cores-info
+          emu/libmupen64plus.dylib + mupen64plus-{video-GLideN64,audio-sdl,rsp-hle}.dylib, emu/*.ini|txt|ttf -> Resources symlinks
+          libSDL2-2.0.0.dylib -> ../Frameworks/libSDL2-2.0.0.dylib   (the emu/ dylibs have rpath @loader_path/.. and no header room for another)
+          data -> ../Resources/rh/data   controls -> ../Resources/rh/controls   VERSION -> ../Resources/rh/VERSION
+  Frameworks/libSDL2-2.0.0.dylib
+  Resources/RetroHub.icns  licenses/  rh/{data,controls,cores-info,emu,VERSION}
+```
+
+Non-code files sit in `Resources/rh` with symlinks from `MacOS/`: `codesign` only seals Mach-O files in `Contents/MacOS` and rejects the
+bundle (`code object is not signed at all ... In subcomponent: MacOS/data/x.json`) when data files live there. The Windows-only
+`data/helpers` (PowerShell UI Automation scripts) is not shipped. The bundle is read-only: user data goes to
+`~/Library/Application Support/RetroHub/userdata/` (`hub::data_dir()` switches when the exe path contains `.app/Contents/MacOS/`), and the
+updater does not install anything on macOS yet, so nothing writes into the bundle.
+
+**Info.plist** (`scripts/macos/Info.plist.in`): `com.fatty8me2.retrohub`, name `RetroHub`, version from `VERSION`, `LSMinimumSystemVersion` 14.0,
+`LSArchitecturePriority` arm64, `NSHighResolutionCapable`, `retrohub://` in `CFBundleURLTypes` (invite links, `url_events_mac.mm`). No
+microphone or Apple Events usage keys: the code uses neither. The icon is built from `assets/brand/png/*` (the sizes the `.ico` is made from) with `iconutil`.
+
+**Signing.**
+- Default: ad-hoc (`codesign -s -`), inside out (dylibs, runners, then the app); the script then checks `codesign --verify --deep --strict` and that
+  every Mach-O references only `/usr/lib`, `/System`, `@rpath`, `@executable_path`, `@loader_path`. Not Developer ID signed, not notarized: a copy downloaded
+  by a browser is quarantined and Gatekeeper blocks it until the user runs `xattr -dr com.apple.quarantine RetroHub.app` (or right-click > Open).
+- Developer ID: `DEVELOPER_ID_APP="Developer ID Application: Name (TEAMID)" scripts/package-macos.sh build-mac-pkg` signs with the hardened runtime,
+  a secure timestamp and `scripts/macos/RetroHub.entitlements` (executables and the app), and signs the dmg.
+- Notarization: also set `NOTARY_PROFILE=<keychain profile>` (made once with `xcrun notarytool store-credentials <profile>`). The script then runs
+  `xcrun notarytool submit --wait` on a zip of the app and `xcrun stapler staple` on it, then notarizes and staples the dmg too.
+  This path is written but untested (needs the owner's Apple account).
+
+**Entitlements** (`scripts/macos/RetroHub.entitlements`, hardened runtime only): `com.apple.security.cs.allow-jit` (emulator dynarecs, e.g. the
+N64 core's arm64 dynarec once it uses `MAP_JIT`); `com.apple.security.cs.allow-unsigned-executable-memory` (cores / plugins that mprotect their own
+RWX buffers); `com.apple.security.cs.disable-library-validation` (RetroHub `dlopen`s libretro cores and mupen64plus plugins that are not signed by our team).

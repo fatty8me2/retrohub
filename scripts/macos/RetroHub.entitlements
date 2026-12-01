@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Hardened-runtime entitlements for the Developer ID build (scripts/package-macos.sh, DEVELOPER_ID_APP set). The ad-hoc build does not
+     use the hardened runtime, so it ignores this file. Why each key is here: docs/MACOS.md "Packaging". -->
+<plist version="1.0">
+<dict>
+    <!-- JIT: emulator dynarecs (the N64 core's arm64 dynarec once it is enabled, Dolphin / PPSSPP-style engines) map executable memory
+         with MAP_JIT. Without it the hardened runtime kills the process on the first mprotect(PROT_EXEC). -->
+    <key>com.apple.security.cs.allow-jit</key>
+    <true/>
+    <!-- Allows writable+executable memory that is not MAP_JIT (older libretro cores and plugins that mprotect their own code buffers). -->
+    <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+    <true/>
+    <!-- RetroHub dlopen()s libretro cores (cores/*.dylib) and mupen64plus plugins (emu/*.dylib). Several are third-party builds signed by
+         other teams (libretro buildbot) or ad-hoc, so library validation (same team ID only) would refuse them. -->
+    <key>com.apple.security.cs.disable-library-validation</key>
+    <true/>
+</dict>
+</plist>

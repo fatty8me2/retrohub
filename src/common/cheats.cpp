@@ -50,7 +50,7 @@ bool target_for_system(const std::string& system, Target* out) {
     else if (s == "gb" || s == "gbc") *out = Target::GB;
     else if (s == "nds" || s == "ds") *out = Target::DS;
     else if (s == "ps1" || s == "psx") *out = Target::PS1;
-    else if (s == "gc" || s == "gamecube") *out = Target::GC;
+    else if (s == "gc" || s == "gamecube" || s == "wii") *out = Target::GC;
     else if (s == "nes") *out = Target::NES;
     else if (s == "snes") *out = Target::SNES;
     else return false;

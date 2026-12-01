@@ -43,7 +43,7 @@ namespace {
 struct Tab { const char* key; const char* label; const char* long_name; };
 const Tab kTabs[] = {{"n64", "N64", "Nintendo 64"}, {"retro", "GB / GBA / DS", "Game Boy, GBA and DS"},
                      {"ps1", "PlayStation", "PlayStation (DualShock)"},
-                     {"gc", "GameCube", "GameCube"}, {"wiiu", "Wii U", "Wii U"}, {"3ds", "3DS", "Nintendo 3DS"}, {"ps2", "PS2", "PlayStation 2"},
+                     {"gc", "GameCube", "GameCube"}, {"wii", "Wii", "Wii"}, {"wiiu", "Wii U", "Wii U"}, {"3ds", "3DS", "Nintendo 3DS"}, {"ps2", "PS2", "PlayStation 2"},
                      {"nes", "NES", "Nintendo Entertainment System"}, {"snes", "SNES", "Super Nintendo"}, {"psp", "PSP", "PlayStation Portable"}, {"switch", "Switch", "Nintendo Switch"},
                      {"switch2", "Switch 2", "Nintendo Switch 2"}};   // Switch 2 is its own console; it uses the Switch controls until it has its own
 constexpr int kNumTabs = (int)(sizeof(kTabs) / sizeof(kTabs[0]));
@@ -411,7 +411,7 @@ void draw_empty_pads() {
 
 /* Names the emulator behind a Controllers tab ("Dolphin", "Cemu", ...); "the emulator" for the rest. */
 static std::string emu_phrase(const std::string& tab) {
-    if (tab == "gc") return "Dolphin";
+    if (tab == "gc" || tab == "wii") return "Dolphin";
     if (tab == "wiiu") return "Cemu";
     if (tab == "3ds") return "Azahar";
     if (tab == "ps2") return "PCSX2";
@@ -422,7 +422,7 @@ static std::string emu_phrase(const std::string& tab) {
 
 /* Which deadzone sliders reach the emulator (read from the config writers): GameCube writes a deadzone only above 0 (0 = Dolphin's own),
  * PS2 sends the left stick value as the pad's deadzone (0 = PCSX2's own) and ignores the right stick, PSP sends none. */
-static bool deadzone_zero_is_default(const std::string& sys) { return sys == "gc" || sys == "ps2"; }
+static bool deadzone_zero_is_default(const std::string& sys) { return sys == "gc" || sys == "wii" || sys == "ps2"; }
 static bool deadzone_has_effect(const std::string& sys, const std::string& control) {
     if (sys == "psp") return false;
     if (sys == "ps2" && control == "right_stick") return false;

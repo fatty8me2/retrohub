@@ -11,7 +11,7 @@
 
 namespace hub { namespace profile {
 
-inline const char* const kConsoles[] = {"nes", "snes", "n64", "gc", "wiiu", "gb", "gbc", "gba", "ds", "3ds", "ps1", "ps2"};
+inline const char* const kConsoles[] = {"nes", "snes", "n64", "gc", "wii", "wiiu", "gb", "gbc", "gba", "ds", "3ds", "ps1", "ps2"};
 inline const char* const kReactions[] = {"heart", "up", "lol", "fire", "gg", "sad"};
 inline const char* const kReactionLabels[] = {"<3", "+1", "LOL", "FIRE", "GG", ":("};
 constexpr size_t kStatusMax = 32;

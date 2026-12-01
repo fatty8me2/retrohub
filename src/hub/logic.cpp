@@ -1265,6 +1265,7 @@ std::string system_shelf_title(const std::string& s) {
     if (s == "gbc") return "Game Boy Color";
     if (s == "gb") return "Game Boy";
     if (s == "3ds") return "Nintendo 3DS";
+    if (s == "wii") return "Wii";
     if (s == "wiiu") return "Wii U";
     if (s == "nds") return "Nintendo DS";
     if (s == "ps1") return "PlayStation";
@@ -1278,7 +1279,7 @@ std::string system_shelf_title(const std::string& s) {
 }
 
 const std::vector<std::string>& console_order() {
-    static const std::vector<std::string> v = {"n64", "gc", "ps1", "wiiu", "3ds", "nds", "ps2", "psp", "switch", "switch2", "nes", "snes", "gba", "gbc", "gb"};
+    static const std::vector<std::string> v = {"n64", "gc", "ps1", "wii", "wiiu", "3ds", "nds", "ps2", "psp", "switch", "switch2", "nes", "snes", "gba", "gbc", "gb"};
     return v;
 }
 

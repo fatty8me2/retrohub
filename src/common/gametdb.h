@@ -16,14 +16,14 @@
 
 namespace gametdb {
 
-/* Library system_short() -> GameTDB database name: gc -> "wii" (GameCube lives in wiitdb), wiiu, nds -> "ds", 3ds, switch. "" otherwise. */
+/* Library system_short() -> GameTDB database name: gc / wii -> "wii" (GameCube and Wii live in wiitdb), wiiu, nds -> "ds", 3ds, switch. "" otherwise. */
 std::string db_name(const std::string& system);
-/* Systems that have a full cover scan on GameTDB (GameCube, Wii U, DS, 3DS). */
+/* Systems that have a full cover scan on GameTDB (GameCube, Wii, Wii U, DS, 3DS). */
 bool has_fullcover(const std::string& system);
 /* Systems whose front cover can come from GameTDB when libretro has none (same four). */
 inline bool has_cover(const std::string& system) { return has_fullcover(system); }
 
-/* The GameTDB id of a library serial: gc / wiiu 6 chars ("gm4e01" -> "GM4E01"; a 4 char Wii U code gets "01"), nds / 3ds 4 chars.
+/* The GameTDB id of a library serial: gc / wii / wiiu 6 chars ("gm4e01" -> "GM4E01"; a 4 char Wii U code gets "01"), nds / 3ds 4 chars.
  * "" when the serial is not that shape (a Wii U title id, a 3DS title id, ...). */
 std::string id_from_serial(const std::string& system, const std::string& serial);
 
@@ -50,7 +50,7 @@ struct Rec {
     std::string developer, publisher, genre, esrb, pegi;
     int year = 0, month = 0, players = 0;
 };
-/* Parses a GameTDB XML file. type_filter ("GameCube") keeps only entries of that <type> ("" = all). Pure text scan, bounded. */
+/* Parses a GameTDB XML file. type_filter ("GameCube") keeps only entries of that <type>, "!GameCube" excludes that <type> ("" = all). Pure text scan, bounded. */
 std::vector<Rec> parse_xml(const std::string& xml, const std::string& type_filter = "");
 std::string to_tsv(const std::vector<Rec>& recs);
 std::vector<Rec> parse_tsv(const std::string& tsv);

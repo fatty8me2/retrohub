@@ -309,6 +309,17 @@ int main() {
         fs::remove_all(v, ec);
     }
 
+    // Wii (Dolphin): 2x internal res, 16:9, automatic controller; the shared options keep their defaults (windowed, 100 volume)
+    {
+        Values wd = defaults_for(System::Wii);
+        CHECK(wd["wii.res"] == "2" && wd["wii.aspect"] == "16:9" && wd["wii.controller"] == "auto" &&
+              wd["fullscreen"] == "false" && wd["volume"] == "100");
+        Store w;
+        Values wr = w.resolve(System::Wii, "wii:rmge01-0");
+        CHECK(wr["wii.res"] == "2" && wr["wii.aspect"] == "16:9" && wr["wii.controller"] == "auto" &&
+              wr["fullscreen"] == "false" && wr["volume"] == "100");
+    }
+
     std::printf(g_fail ? "FAILED (%d)\n" : "all passed\n", g_fail);
     return g_fail ? 1 : 0;
 }

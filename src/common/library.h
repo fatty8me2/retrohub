@@ -19,13 +19,14 @@ enum class System { Unknown = 0, N64, GBA, GB, GBC, GC,
     NES,     // Nintendo Entertainment System (libretro via retrorun)
     SNES,    // Super Nintendo (libretro via retrorun)
     PSP,     // PlayStation Portable (PPSSPP, downloaded on demand)
-    Switch };   // Nintendo Switch and Switch 2 (Lichii, downloaded on demand; the player supplies keys + firmware)
+    Switch,  // Nintendo Switch and Switch 2 (Lichii, downloaded on demand; the player supplies keys + firmware)
+    Wii };   // Nintendo Wii (Dolphin, downloaded on demand)
 /* GB/GBC/GBA run as one lockstepped console online (retrorun --net); the room can share the host's save with everyone. */
 inline bool is_lockstep_gb_system(System s) { return s == System::GB || s == System::GBC || s == System::GBA; }
 
 
-const char* system_name(System s);   // "Nintendo 64", "Game Boy Advance", "Game Boy", "Game Boy Color", "GameCube"
-const char* system_short(System s);  // "n64", "gba", "gb", "gbc", "gc" "3ds" "wiiu" "nes" "snes"  (stable; used in keys and paths)
+const char* system_name(System s);   // "Nintendo 64", "Game Boy Advance", "Game Boy", "Game Boy Color", "GameCube", "Wii"
+const char* system_short(System s);  // "n64", "gba", "gb", "gbc", "gc" "wii" "3ds" "wiiu" "nes" "snes"  (stable; used in keys and paths)
 System system_from_short(const std::string& s);
 
 /* NES / SNES cartridge header detection (pure; unit-tested). */
@@ -46,7 +47,7 @@ SnesInfo snes_probe(const uint8_t* d, size_t n);
 struct GameEntry {
     /* Stable identity across PCs, used for saves and library state:
      *   n64:<MD5 of .z64-order image>     gba:<4-char game code>-<CRC32 of the whole file, hex>
-     *   gb/gbc:<header title>-<global checksum hex>   gc:<6-char disc ID>-<disc number>
+     *   gb/gbc:<header title>-<global checksum hex>   gc:<6-char disc ID>-<disc number>   wii:<6-char disc ID>-<disc number>
      *   nds:<4-char game code>-<ROM version hex><header CRC16 hex>
      *   ps1:<boot serial, e.g. slus-00594>   (homebrew: ps1:file-<name>)
      * Lowercase, filesystem-safe ([a-z0-9._-]). */
@@ -93,7 +94,7 @@ const std::vector<std::string>& console_ids();
  * reads headers only, except N64 (full MD5) and GBA (CRC32) which hash the file. */
 bool identify_game(const std::string& path, GameEntry* out);
 
-/* Recursively scan folders. Extensions: .z64 .v64 .n64 .gba .gb .gbc .iso .gcm .rvz .wia .ciso .gcz
+/* Recursively scan folders. Extensions: .z64 .v64 .n64 .gba .gb .gbc .iso .gcm .rvz .wia .ciso .gcz .wbfs
  * Callback gets (files_done, files_total) for a progress bar; may be null. It is always
  * invoked on the calling thread. Results are cached in data_dir()/library_cache.json
  * (path + size + mtime), so unchanged files are not re-identified. */

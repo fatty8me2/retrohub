@@ -82,7 +82,7 @@ void page_about() {
     text_wrapped_disabled("RetroHub checks for updates each time it starts. Updating keeps your saves and settings, and reopens RetroHub when it finishes.");
     ImGui::Dummy(ImVec2(0, 6 * S));
     {   // the console list comes from the one name table (console_names.h)
-        static const hub::System order[] = {hub::System::NES, hub::System::SNES, hub::System::N64, hub::System::GC, hub::System::WiiU,
+        static const hub::System order[] = {hub::System::NES, hub::System::SNES, hub::System::N64, hub::System::GC, hub::System::Wii, hub::System::WiiU,
                                             hub::System::GB, hub::System::GBC, hub::System::GBA, hub::System::NDS, hub::System::N3DS,
                                             hub::System::PS1, hub::System::PS2, hub::System::PSP, hub::System::Switch};
         std::vector<std::string> names;

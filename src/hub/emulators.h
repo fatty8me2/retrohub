@@ -238,12 +238,25 @@ void dolphin_migrate_old(const std::string& data_dir, const std::string& exe_dir
 std::string dolphin_args(const std::string& game_path, bool fullscreen, const std::string& gci_dir, int volume = -1);   // volume 0-100 -> -C Dolphin.DSP.Volume (-1: leave the ini value)
 /* Where the emulator keeps this game's memory card folder (copied from / to the vault around a session). */
 std::string dolphin_card_root(const std::string& install_dir, const std::string& game_key);
+/* Wii controllers: which layout a game plays as, and the WiimoteNew.ini that maps the pad to it.
+ * "auto" (wii.controller) picks per game: Mario Kart Wii / Brawl ... play as a Classic Controller, 2D platformers as a Sideways Remote,
+ * the rest as Remote + Nunchuk. GameCube hands the port to prepare_dolphin's GameCube bindings instead (SIDevice = standard pad). */
+enum class WiiCtrl { Nunchuk, Sideways, Classic, GameCube };
+WiiCtrl wii_prefers_controller(const hub::GameEntry& e);
+WiiCtrl wii_controller_for(const hub::GameEntry& e, const hub::gs::Values& resolved);
+std::string wii_controller_hint(WiiCtrl mode, const hub::GameEntry& e);
+/* WiimoteNew.ini (Wiimote1..4): the Wiimote mapping of the "wii" profile for one mode (pure). */
+std::string dolphin_wiimote_ini(const std::string& existing, const DolphinPads& p, const hubctl::Profile& profile, WiiCtrl mode);
+/* A Wii launch of a managed Dolphin: the GameCube setup (GCPadNew.ini, slots, defaults), plus WiimoteNew.ini, WiiSDCard and the SI devices. */
+void prepare_dolphin_wii(const std::string& install_dir, const DolphinPads& pads, const hubctl::Profile& wii_profile, const hubctl::Profile& gc_profile, WiiCtrl mode);
+std::string dolphin_wii_args(const std::string& game_path, bool fullscreen, bool widescreen_16_9, int volume = -1);
+std::string dolphin_wii_nand_root(const std::string& install_dir);
 
 /* ---- per-game settings (game_settings.h): pure patchers + one writer called before launch ---- */
-std::string dolphin_gfx_apply(const std::string& gfx_ini, const hub::gs::Values& v);        // InternalResolution, wideScreenHack
+std::string dolphin_gfx_apply(const std::string& gfx_ini, const hub::gs::Values& v, bool is_wii = false);        // InternalResolution, wideScreenHack
 std::string azahar_config_apply(const std::string& qt_config, const hub::gs::Values& v);    // resolution_factor, layout_option
 std::string cemu_settings_apply(const std::string& settings_xml, const hub::gs::Values& v); // graphic packs on/off (reversible)
-void apply_game_settings(Kind k, const std::string& install_dir, const hub::gs::Values& resolved);   // Cemu: RetroHub's own portable download only
+void apply_game_settings(Kind k, const std::string& install_dir, const hub::gs::Values& resolved, hub::System sys = hub::System::Unknown);   // Cemu: RetroHub's own portable download only
 
 /* ---- Wii U: the user's OWN Cemu (portable\ / beside settings.xml / %APPDATA%\Cemu). Everything RetroHub changes is recorded in
  * <user data> retrohub-cemu-state.txt and put back after the session (or at the next launch after a crash). settings.xml is backed up

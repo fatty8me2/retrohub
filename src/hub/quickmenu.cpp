@@ -183,7 +183,7 @@ std::vector<unsigned long> game_pid_list() {
 }
 #if !RH_WIN
 /* TODO(macOS lane 7): another process's window handle (EnumWindows) has no macOS equivalent here; focus goes through plat::proc::activate_pid. */
-void* window_of_pid(unsigned long) { return nullptr; }
+void* window_of_pid(unsigned long pid) { return (void*)(uintptr_t)pid; }   // macOS: extmedia takes the pid as its window token (ScreenCaptureKit finds the window)
 void* qm_foreground_window() { return nullptr; }
 #else
 void* qm_foreground_window() { return GetForegroundWindow(); }
@@ -516,7 +516,7 @@ void prefs_save() {
     runctl::write_text_atomic(prefs_path(), std::string("pause_on_open=") + (g_pause_auto ? "1" : "0") + "\n");
 }
 
-bool is_dolphin(const hub::GameEntry* e) { return e && e->system == hub::System::GC; }
+bool is_dolphin(const hub::GameEntry* e) { return e && (e->system == hub::System::GC || e->system == hub::System::Wii); }
 
 /* Dolphin's real speed state (the keys sent so far) and the HUB_SHOT_QM_DOLPHIN stand-in. */
 hubqm::DolphinSpeed g_dolphin;
@@ -525,6 +525,7 @@ std::string ext_emu_name(const hub::GameEntry* e) {
     if (!e) return "this emulator";
     switch (e->system) {
         case hub::System::GC: return "Dolphin";
+        case hub::System::Wii: return "Dolphin";
         case hub::System::WiiU: return "Cemu";
         case hub::System::N3DS: return "Azahar";
         case hub::System::PS2: return "PCSX2";
@@ -1524,6 +1525,10 @@ static void qm_body() {
             else if (e) {
                 std::string out = trim_sep(hub::saves::game_dir(sys_short(*e), e->key)) + "" HUB_BS "shots" HUB_BS "" + runctl::shot_name(std::time(nullptr));
                 if (extmedia::capture_start(gc_pid() ? (void*)window_of_pid((unsigned long)gc_pid()) : running_game_hwnd(), out)) { ImGui::CloseCurrentPopup(); qm_focus_game(); }
+                else if (!extmedia::screen_capture_allowed()) {   // macOS Screen Recording permission: asked on this deliberate click only
+                    extmedia::request_screen_capture_access();
+                    push_toast("Allow Screen Recording for RetroHub in System Settings, then try again.", COL_WARN, 6.0);
+                }
                 else push_toast("Could not find the game window.", COL_WARN, 4.0);
             }
         }

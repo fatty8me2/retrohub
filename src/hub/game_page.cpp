@@ -387,7 +387,7 @@ void draw_notices(Ctx& c) {
     } else if (e.issue == "extract") {
         ImGui::PushStyleColor(ImGuiCol_Text, ui::WARN);
         ImGui::TextWrapped("Archived: %s cannot open %s files. Press Play to unpack it (about %.1f GB) into RetroHub's data folder - your archive stays untouched.",
-                           e.system == hub::System::PS2 ? "PCSX2" : e.system == hub::System::PSP ? "PPSSPP" : e.system == hub::System::GC ? "Dolphin" : "Azahar", e.system == hub::System::GC || e.system == hub::System::PS2 || e.system == hub::System::PSP ? "archive" : ".zip", unpacked_size(e) / 1073741824.0);
+                           e.system == hub::System::PS2 ? "PCSX2" : e.system == hub::System::PSP ? "PPSSPP" : (e.system == hub::System::GC || e.system == hub::System::Wii) ? "Dolphin" : "Azahar", e.system == hub::System::GC || e.system == hub::System::Wii || e.system == hub::System::PS2 || e.system == hub::System::PSP ? "archive" : ".zip", unpacked_size(e) / 1073741824.0);
         ImGui::PopStyleColor();
     } else if (e.issue == "encrypted") {
         ImGui::PushStyleColor(ImGuiCol_Text, ui::WARN);
@@ -492,6 +492,10 @@ static void draw_about(Ctx& c) {
         /* player 1's controller: the launch's own decision (install + title id from the scan, the game's settings as they are now);
          * nothing until the scan has landed, so the line never flips from one claim to the other */
         if (wf.ready) ImGui::TextDisabled("%s", hubemu::cemu_player1_hint(cemu_player1_for(e, wf.inst, wf.tid), e, wf.tid).c_str());
+    }
+    if (e.system == hub::System::Wii) {
+        const hubemu::WiiCtrl wm = hubemu::wii_controller_for(e, gs_values_for(e));
+        ImGui::TextDisabled("%s", hubemu::wii_controller_hint(wm, e).c_str());
     }
     { std::string fl = fr_playtime_line(e.key); if (!fl.empty()) ImGui::TextDisabled("Friends: %s", fl.c_str()); }
     if (c.native) ImGui::TextDisabled("Smash Classic keeps its own saves.");
@@ -615,6 +619,7 @@ std::vector<Action> primary_actions(Ctx& c) {
             a.label = "Offline only";
             a.enabled = false;
             a.tooltip = e.system == hub::System::PSP ? "PSP games play offline only: PPSSPP has no online rooms in RetroHub" : e.system == hub::System::Switch ? "Switch games play offline only for now (Lichii is very experimental)"
+                        : e.system == hub::System::Wii ? "Wii games play offline only for now"
                         : !online_block_reason(e).empty() ? online_block_reason(e) : "Online play isn't available for this game";
             a.traces = {"online explained:offline-only"};
         } else {

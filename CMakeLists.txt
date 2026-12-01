@@ -401,6 +401,7 @@ add_test(NAME hub_switch_test COMMAND hub_switch_test)               # Switch (L
 add_test(NAME hub_hookshot_saves_qa COMMAND hub_hookshot_saves_qa)   # QA: Hookshot <-> Lichii saves through one vault (temp dirs; qa\hookshot_saves.ps1)
 add_test(NAME hub_hookshot_build_test COMMAND hub_hookshot_build_test)   # Hookshot build: protocol parser, jobs, hashes, pins, requirement texts, folder swap keeps user\ (temp dirs, no network)
 add_test(NAME hub_psp_test COMMAND hub_psp_test)                   # PSP: SFO/ISO/CSO/CHD/PBP ids (synthetic), PS1-vs-PSP, scan, SAVEDATA session, PPSSPP config (no network)
+add_test(NAME hub_wii_test COMMAND hub_wii_test)                   # Wii (Dolphin): ISO/RVZ/WIA/WBFS/CISO/GCZ ids, GameTDB split, WiimoteNew.ini, NAND save session (no network)
 add_test(NAME nuprepair_test COMMAND nuprepair_test)           # Switch .nup damaged-file repair: synthetic NUPs, stand-in rule, apply / ensure / remove, manifest (temp dirs)
 add_test(NAME hub_nx_test COMMAND hub_nx_test)                     # Switch / Switch 2: PFS0/XCI/NRO/NPDM ids, loose exefs dumps, scan + cache nx2 (synthetic, no network)
 add_test(NAME hub_np3ds_test COMMAND hub_np3ds_test)
@@ -447,4 +448,7 @@ set_tests_properties(hubnet_test hublink_test n64run_save_sync_test n64run_locks
 add_test(NAME hub_updater_live_test COMMAND hub_updater_test)         # checks GitHub releases
 set_tests_properties(hubnet_test hubnet_blip_test hubfriends_test hubattach_test hub_updater_live_test PROPERTIES LABELS online)
 # fw2-ci: tests that need a real desktop session, windows, WinRT or Media Foundation encoders. Local runs keep them; CI runs ctest -LE "online|gui".
-set_tests_properties(hint_popup_test hub_toast_win_test clip_test PROPERTIES LABELS gui)
+set_tests_properties(hint_popup_test hub_toast_win_test PROPERTIES LABELS gui)
+if(NOT APPLE)
+    set_tests_properties(clip_test PROPERTIES LABELS gui)   # Media Foundation encoders; on macOS clip_test (AVAssetWriter) is headless and runs offline
+endif()

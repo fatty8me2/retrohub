@@ -245,6 +245,10 @@ if(APPLE)   # lane 7a: NSOpenPanel / NSSavePanel + Reduce Motion (util.cpp, disp
     target_sources(RetroHub PRIVATE dialogs_mac.mm updater_mac.mm)   # updater_mac.mm: update signature check (Security.framework)
     target_link_libraries(RetroHub PRIVATE "-framework Cocoa" "-framework UniformTypeIdentifiers" "-framework Security")
 endif()
+if(APPLE)   # ext_media on macOS: ScreenCaptureKit window grab (ext_media_mac.mm)
+    target_sources(RetroHub PRIVATE ext_media_mac.mm)
+    target_link_libraries(RetroHub PRIVATE "-framework ScreenCaptureKit" "-framework CoreGraphics" "-framework Foundation")
+endif()
 target_include_directories(RetroHub PRIVATE ${RH_BRAND_RC_DIRS})
 target_link_libraries(RetroHub PRIVATE propsys windowsapp)
 
@@ -468,6 +472,11 @@ target_link_libraries(hub_hookshot_build_test PRIVATE hublogic hubcommon hubmini
 add_executable(hub_psp_test test_psp.cpp ppsspp.cpp emulators.cpp lichii.cpp)
 target_include_directories(hub_psp_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../common)
 target_link_libraries(hub_psp_test PRIVATE hubcrashlog hublogic hubcommon hubminiz bcrypt winhttp xinput setupapi)
+
+# Nintendo Wii via Dolphin: disc identification (ISO/RVZ/WIA/WBFS/CISO/GCZ), GameTDB split, WiimoteNew.ini, args, NAND save session
+add_executable(hub_wii_test test_wii.cpp emulators.cpp lichii.cpp)
+target_include_directories(hub_wii_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../common)
+target_link_libraries(hub_wii_test PRIVATE hubcrashlog hublogic hubcommon hubminiz bcrypt winhttp xinput setupapi)
 
 # Hookshot (native Ocarina of Time, docs/EMULATORS.md): ready/stamp/use_for + save session in temp dirs
 add_executable(hub_hookshot_test test_hookshot.cpp hookshot.cpp emulators.cpp lichii.cpp)

@@ -53,6 +53,7 @@ std::string thumb_repo(const std::string& s) {
     if (s == "gbc") return "Nintendo_-_Game_Boy_Color";
     if (s == "gb") return "Nintendo_-_Game_Boy";
     if (s == "gc") return "Nintendo_-_GameCube";
+    if (s == "wii") return "Nintendo_-_Wii";
     if (s == "3ds") return "Nintendo_-_Nintendo_3DS";
     if (s == "wiiu") return "Nintendo_-_Wii_U";
     if (s == "nds") return "Nintendo_-_Nintendo_DS";
@@ -75,6 +76,7 @@ std::string dat_url(const std::string& s) {
     if (s == "gbc") return std::string(base) + "no-intro/Nintendo%20-%20Game%20Boy%20Color.dat";
     if (s == "gb") return std::string(base) + "no-intro/Nintendo%20-%20Game%20Boy.dat";
     if (s == "gc") return std::string(base) + "redump/Nintendo%20-%20GameCube.dat";
+    if (s == "wii") return std::string(base) + "redump/Nintendo%20-%20Wii.dat";
     if (s == "3ds") return std::string(base) + "no-intro/Nintendo%20-%20Nintendo%203DS.dat";
     if (s == "nds") return std::string(base) + "no-intro/Nintendo%20-%20Nintendo%20DS.dat";
     if (s == "ps2") return std::string(base) + "redump/Sony%20-%20PlayStation%202.dat";
@@ -356,7 +358,7 @@ static std::string gc_id4(const std::string& serial) {
 
 static bool serial_equal(const std::string& system, const std::string& a, const std::string& b) {
     if (a.empty() || b.empty()) return false;
-    if (system == "gc") return gc_id4(a) == gc_id4(b);
+    if (system == "gc" || system == "wii") return gc_id4(a) == gc_id4(b);
     if (system == "3ds") {   // no-intro serial "CTR-P-EKJA" vs the 4-char game code "EKJA"
         std::string ua = upper(a), ub = upper(b);
         return ua.size() >= ub.size() && (ua.compare(ua.size() - ub.size(), ub.size(), ub) == 0 || ua.find("-" + ub + "-") != std::string::npos);
@@ -385,7 +387,7 @@ std::string serial_from_key(const std::string& system, const std::string& key) {
     size_t c = key.find(':');
     std::string r = c == std::string::npos ? key : key.substr(c + 1);
     if (system == "ps1" || system == "ps2" || system == "psp") return r.compare(0, 5, "file-") == 0 ? "" : r;
-    if (system == "gc" || system == "gba" || system == "nds") { size_t d = r.find('-'); if (d != std::string::npos) r.resize(d); return r; }
+    if (system == "gc" || system == "wii" || system == "gba" || system == "nds") { size_t d = r.find('-'); if (d != std::string::npos) r.resize(d); return r; }
     return "";
 }
 
@@ -393,7 +395,7 @@ std::string system_of_key(const std::string& sys, const std::string& key) {
     size_t c = key.find(':');
     if (c == std::string::npos || c == 0) return sys;
     const std::string p = key.substr(0, c);
-    for (const char* s : {"n64", "gba", "gb", "gbc", "gc", "nds", "3ds", "wiiu", "ps1", "ps2", "psp", "nes", "snes", "switch"})
+    for (const char* s : {"n64", "gba", "gb", "gbc", "gc", "wii", "nds", "3ds", "wiiu", "ps1", "ps2", "psp", "nes", "snes", "switch"})
         if (p == s) return p;
     return sys;
 }

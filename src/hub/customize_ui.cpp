@@ -374,7 +374,7 @@ void draw_smart() {
 
     sub_heading("Consoles");
     {
-        static const char* const kSys[] = {"n64", "gc", "wiiu", "3ds", "nds", "gba", "gbc", "gb", "ps1", "ps2", "psp", "switch", "switch2"};
+        static const char* const kSys[] = {"n64", "gc", "wii", "wiiu", "3ds", "nds", "gba", "gbc", "gb", "ps1", "ps2", "psp", "switch", "switch2"};
         bool first = true;
         for (const char* sy : kSys) {
             bool have = false;

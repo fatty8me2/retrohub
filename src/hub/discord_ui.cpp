@@ -23,6 +23,7 @@ const char* console_key(hub::System s) {
         case hub::System::GB: return "gb";
         case hub::System::GBC: return "gbc";
         case hub::System::GC: return "gc";
+        case hub::System::Wii: return "wii";
         case hub::System::N3DS: return "3ds";
         case hub::System::WiiU: return "wiiu";
         case hub::System::NDS: return "nds";

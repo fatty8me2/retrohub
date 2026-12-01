@@ -177,7 +177,7 @@ void fr_profile_avatar_disc(ImDrawList* dl, ImVec2 c, float r, const std::string
     static const Sty sty[] = {
         {"nes", IM_COL32(200, 200, 200, 255), IM_COL32(210, 50, 50, 255), false},   {"snes", IM_COL32(190, 190, 205, 255), IM_COL32(120, 80, 190, 255), false},
         {"n64", IM_COL32(130, 135, 145, 255), IM_COL32(240, 200, 40, 255), false},  {"gc", IM_COL32(110, 90, 210, 255), IM_COL32(240, 240, 240, 255), false},
-        {"wiiu", IM_COL32(235, 235, 235, 255), IM_COL32(40, 160, 230, 255), false}, {"gb", IM_COL32(185, 185, 165, 255), IM_COL32(170, 40, 110, 255), true},
+        {"wii", IM_COL32(242, 244, 248, 255), IM_COL32(64, 190, 238, 255), false},   {"wiiu", IM_COL32(235, 235, 235, 255), IM_COL32(40, 160, 230, 255), false}, {"gb", IM_COL32(185, 185, 165, 255), IM_COL32(170, 40, 110, 255), true},
         {"gbc", IM_COL32(140, 90, 210, 255), IM_COL32(240, 240, 240, 255), true},   {"gba", IM_COL32(80, 80, 215, 255), IM_COL32(240, 240, 240, 255), true},
         {"ds", IM_COL32(200, 200, 205, 255), IM_COL32(60, 60, 70, 255), true},      {"3ds", IM_COL32(215, 60, 60, 255), IM_COL32(245, 245, 245, 255), true},
         {"ps1", IM_COL32(170, 170, 175, 255), IM_COL32(60, 190, 90, 255), false},   {"ps2", IM_COL32(40, 40, 50, 255), IM_COL32(60, 120, 230, 255), false}};

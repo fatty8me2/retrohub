@@ -142,6 +142,7 @@ Style style_of(const CaseDraw& d) {
     switch (d.media) {
         case Media::GcCase: set(rgba(23, 23, 28), rgba(21, 21, 26), rgba(192, 196, 206), rgba(24, 26, 34), rgba(120, 124, 138), rgba(17, 17, 23)); break;
         case Media::Ps2Case: set(rgba(16, 17, 22), rgba(14, 15, 20), rgba(9, 10, 14), rgba(246, 247, 252), rgba(40, 94, 216), rgba(13, 14, 19)); s.line = true; break;
+        case Media::WiiCase: set(rgba(244, 245, 248), rgba(246, 247, 250), rgba(250, 251, 253), rgba(126, 134, 146), rgba(92, 190, 232), rgba(246, 248, 251)); s.line = true; s.mixed = true; break;
         case Media::WiiUCase: set(rgba(26, 130, 202), rgba(22, 118, 188), rgba(0, 152, 208), rgba(255, 255, 255), rgba(214, 240, 252), rgba(22, 104, 166)); s.line = true; s.mixed = true; break;
         case Media::SwitchCase:
             if (s.nx2) { set(rgba(178, 12, 26), rgba(160, 10, 24), rgba(228, 0, 18), rgba(255, 255, 255), rgba(255, 255, 255), rgba(232, 232, 236)); }   // Switch 2: one wide Nintendo-red band, white wordmark

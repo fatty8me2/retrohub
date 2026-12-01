@@ -928,7 +928,7 @@ RunInfo run_info_for(const hub::GameEntry& e, bool online) {
 
 /* Size of the image inside a zipped 3DS game (read once from the zip's directory). */
 uint64_t unpacked_size(const hub::GameEntry& e) {
-    if (e.system == hub::System::GC || e.system == hub::System::PS2 || e.system == hub::System::PSP || (e.system == hub::System::WiiU && e.issue == "extract")) return e.unpacked ? e.unpacked : e.size;   // from the scan cache; never runs tar on the UI thread
+    if (e.system == hub::System::GC || e.system == hub::System::Wii || e.system == hub::System::PS2 || e.system == hub::System::PSP || (e.system == hub::System::WiiU && e.issue == "extract")) return e.unpacked ? e.unpacked : e.size;   // from the scan cache; never runs tar on the UI thread
     static std::map<std::string, uint64_t> cache;
     auto it = cache.find(e.path);
     if (it == cache.end()) it = cache.emplace(e.path, hub::zip_3ds_unpacked_size(e)).first;
@@ -1026,7 +1026,7 @@ void launch_external(const hub::GameEntry& e, const RunInfo& ri, const std::stri
         ps2_bios = hubemu::pcsx2_find_bios(hubemu::pcsx2_bios_search_dirs(A.st.ps2_bios_dir, A.st.rom_folders));
         if (ps2_bios.file.empty()) { ps2_bios_ask(e.key); return; }
     }
-    if ((e.system == hub::System::N3DS || e.system == hub::System::GC || e.system == hub::System::PS2 || e.system == hub::System::PSP || e.system == hub::System::WiiU) && e.issue == "extract" && hub::extracted_3ds_path(e).empty()) {   // archived image: ask once, unpack, then start
+    if ((e.system == hub::System::N3DS || e.system == hub::System::GC || e.system == hub::System::Wii || e.system == hub::System::PS2 || e.system == hub::System::PSP || e.system == hub::System::WiiU) && e.issue == "extract" && hub::extracted_3ds_path(e).empty()) {   // archived image: ask once, unpack, then start
         unzip_play_request(e);
         return;
     }
@@ -1064,7 +1064,7 @@ void launch_external(const hub::GameEntry& e, const RunInfo& ri, const std::stri
         bool fs0 = hub::gs::is_fullscreen(gv);
         std::string g0 = launch_path_for(e);
         std::string a0 = kind == hubemu::Kind::Azahar ? hubemu::azahar_args(g0, fs0, mp_arg)
-                         : kind == hubemu::Kind::Dolphin ? hubemu::dolphin_args(g0, fs0, "<card>")
+                         : kind == hubemu::Kind::Dolphin ? (e.system == hub::System::Wii ? hubemu::dolphin_wii_args(g0, fs0, gv["wii.aspect"] != "4:3") : hubemu::dolphin_args(g0, fs0, "<card>"))
                          : kind == hubemu::Kind::Pcsx2 ? hubemu::pcsx2_args(g0, fs0)
                          : kind == hubemu::Kind::Ppsspp ? hubemu::ppsspp_args(g0, fs0)
                          : hubemu::is_nx(kind) ? hubemu::lichii_args(g0, fs0) : hubemu::cemu_args(g0, fs0);
@@ -1107,7 +1107,14 @@ void launch_external(const hub::GameEntry& e, const RunInfo& ri, const std::stri
     } else if (kind == hubemu::Kind::Dolphin) {
         hubemu::dolphin_migrate_old(hub::data_dir(), hub::exe_dir(), inst.dir);
         dolphin_speed_start();   // first: virtual DSU pad on 127.0.0.1:26761.. (first free port; DSUClient.ini gets that port); false = all busy -> quickmenu uses the keyboard path
-        { hubctl::Profile pg = controls_profile("gc", e.key); hubemu::prepare_dolphin(inst.dir, dolphin_pads_for(pg), pg); }
+        if (e.system == hub::System::Wii) {
+            hubctl::Profile pw = controls_profile("wii", e.key), pg = controls_profile("gc", e.key);
+            hubemu::WiiCtrl wm = hubemu::wii_controller_for(e, gs_values_for(e));
+            hubemu::prepare_dolphin_wii(inst.dir, dolphin_pads_for(wm == hubemu::WiiCtrl::GameCube ? pg : pw), pw, pg, wm);
+        } else {
+            hubctl::Profile pg = controls_profile("gc", e.key);
+            hubemu::prepare_dolphin(inst.dir, dolphin_pads_for(pg), pg);
+        }
         real_boot_dolphin_apply(inst.dir, real_boot_plan(e));   // GameCube IPL startup (this launch only)
         if (!ri.online && !ri.room) gba_link_apply_dolphin(e, inst.dir);   // Wave 3 X2: integrated GBA per port (offline only; GC netplay never comes through here, the guard is belt and braces)
         cheats_apply_dolphin(e, inst.dir + plat::kSep + "User", false, true, nullptr);   // enabled cheats -> GameSettings\<GAMEID>.ini (stale RetroHub entries removed)
@@ -1168,7 +1175,7 @@ void launch_external(const hub::GameEntry& e, const RunInfo& ri, const std::stri
         hubemu::apply_cemu_game_profile(cemu_user, wiiu_tid, gsv);
         autotest_log("cemu: profile applied");
     } else {
-        hubemu::apply_game_settings(kind, inst.dir, gsv);
+        hubemu::apply_game_settings(kind, inst.dir, gsv, e.system);
     }
     if (hubemu::is_nx(kind) && e.system == hub::System::Switch) {   // the newest save across Lichii, Fritchii and the vault goes into THIS emulator's folder first (a no-op while only one of them is installed)
         hubemu::NxSaveSync ss;
@@ -1220,7 +1227,7 @@ void launch_external(const hub::GameEntry& e, const RunInfo& ri, const std::stri
     const bool journaled = sess->active || kind == hubemu::Kind::Cemu;
     if (journaled) hubjournal::begin(jdir, *jr);
     std::string args = kind == hubemu::Kind::Azahar ? hubemu::azahar_args(game, fs, mp_arg)
-                       : kind == hubemu::Kind::Dolphin ? hubemu::dolphin_args(game, fs, hubemu::dolphin_card_root(inst.dir, e.key) + plat::kSep + "GCI", hub::gs::volume_of(gsv))
+                       : kind == hubemu::Kind::Dolphin ? (e.system == hub::System::Wii ? hubemu::dolphin_wii_args(game, fs, gsv.count("wii.aspect") ? gsv.at("wii.aspect") != "4:3" : true, hub::gs::volume_of(gsv)) : hubemu::dolphin_args(game, fs, hubemu::dolphin_card_root(inst.dir, e.key) + plat::kSep + "GCI", hub::gs::volume_of(gsv)))
                        : kind == hubemu::Kind::Pcsx2 ? hubemu::pcsx2_args(game, fs)
                        : kind == hubemu::Kind::Ppsspp ? hubemu::ppsspp_args(game, fs)
                        : hubemu::is_nx(kind) ? hubemu::lichii_args(game, fs)
@@ -1492,6 +1499,7 @@ void play_entry(const hub::GameEntry& e_in) {
             ps1_play(e, ri, battery, states);
             break;
         case hub::System::GC:
+        case hub::System::Wii:
         case hub::System::PS2:
         case hub::System::PSP:
         case hub::System::Switch:

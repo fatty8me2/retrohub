@@ -73,6 +73,7 @@ inline CaseDims case_dims(shelf::Media m) {
     switch (m) {
         case Media::GcCase: return {0.71f, 1.f, 0.068f};        // GameCube keep case (about 135 x 191 x 13 mm)
         case Media::Ps2Case: return {0.71f, 1.f, 0.075f};       // DVD keep case (135 x 190 x 14)
+        case Media::WiiCase: return {0.71f, 1.f, 0.075f};       // Wii DVD keep case (135 x 190 x 14 mm)
         case Media::WiiUCase: return {0.67f, 0.90f, 0.058f};    // Blu-ray keep case (the cover scans measure 0.71 w/h)
         case Media::SwitchCase: return {0.553f, 0.895f, 0.058f};// Switch keep case, slim (105 x 170 x 11 mm)
         case Media::Ps1Jewel: return {0.86f, 0.757f, 0.058f};   // jewel case (142 x 125 mm, wider than tall; drawn a little large)
@@ -300,7 +301,7 @@ inline MediaSpec media_spec(shelf::Media m) {
         case Media::GbaCart: card(60.f, 35.f, 8.f); break;
         case Media::PspCase: card(65.f, 64.f, 4.2f); break;   // the UMD
         case Media::GcCase: disc(true); break;
-        case Media::Ps1Jewel: case Media::Ps2Case: case Media::WiiUCase: case Media::Generic: disc(false); break;
+        case Media::Ps1Jewel: case Media::Ps2Case: case Media::WiiCase: case Media::WiiUCase: case Media::Generic: disc(false); break;
     }
     return s;
 }
@@ -415,13 +416,13 @@ inline float jump_start(float pos, int target, float max_glide) {
 /* ---- console tabs ---- */
 struct Tab { std::string sys; std::string label; int count = 0; };   // sys "" = All
 inline const char* tab_label(const std::string& sys) {
-    static const char* m[][2] = {{"n64", "N64"}, {"gc", "GameCube"}, {"ps1", "PS1"}, {"wiiu", "Wii U"}, {"3ds", "3DS"}, {"nds", "DS"}, {"ps2", "PS2"},
+    static const char* m[][2] = {{"n64", "N64"}, {"gc", "GameCube"}, {"ps1", "PS1"}, {"wii", "Wii"}, {"wiiu", "Wii U"}, {"3ds", "3DS"}, {"nds", "DS"}, {"ps2", "PS2"},
                                  {"psp", "PSP"}, {"switch", "Switch"}, {"switch2", "Switch 2"}, {"nes", "NES"}, {"snes", "SNES"}, {"gba", "GBA"}, {"gbc", "GBC"}, {"gb", "Game Boy"}};
     for (auto& e : m) if (sys == e[0]) return e[1];
     return nullptr;
 }
 inline int console_rank(const std::string& sys) {
-    static const char* o[] = {"n64", "gc", "ps1", "wiiu", "3ds", "nds", "ps2", "psp", "switch", "switch2", "nes", "snes", "gba", "gbc", "gb"};
+    static const char* o[] = {"n64", "gc", "ps1", "wii", "wiiu", "3ds", "nds", "ps2", "psp", "switch", "switch2", "nes", "snes", "gba", "gbc", "gb"};
     for (int i = 0; i < (int)(sizeof(o) / sizeof(o[0])); ++i) if (sys == o[i]) return i;
     return 100;
 }

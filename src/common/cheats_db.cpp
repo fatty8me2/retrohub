@@ -246,7 +246,7 @@ Db* db() {
                     s.fmt = f;
                     s.name = line.substr(t2 + 1);
                     s.region = cheats_region_of(s.name);
-                    s.gc_rev = s.sys == "gc" ? gc_rev_of(s.name) : -1;
+                    s.gc_rev = (s.sys == "gc" || s.sys == "wii") ? gc_rev_of(s.name) : -1;
                     s.begin = nl + 1;
                     s.end = r.size();
                     g_db->sections.push_back(std::move(s));
@@ -258,7 +258,7 @@ Db* db() {
         if (cur) cur->end = r.size();
         for (size_t i = 0; i < g_db->sections.size(); ++i) {
             auto& s = g_db->sections[i];
-            if (s.sys == "gc") g_db->index["gc|" + gc_id_key(s.name)].push_back(i);   // by game ID: "GALE01r2" -> "gale01"
+            if (s.sys == "gc" || s.sys == "wii") g_db->index[s.sys + "|" + gc_id_key(s.name)].push_back(i);   // by game ID: "GALE01r2" -> "gale01"
             else g_db->index[s.sys + "|" + cheats_norm_key(s.name)].push_back(i);
         }
     }
@@ -325,7 +325,7 @@ cheats::Target target_of_sys(const std::string& sys) {
     if (sys == "gba") return cheats::Target::GBA;
     if (sys == "gb" || sys == "gbc") return cheats::Target::GB;
     if (sys == "ps1") return cheats::Target::PS1;
-    if (sys == "gc") return cheats::Target::GC;
+    if (sys == "gc" || sys == "wii") return cheats::Target::GC;
     if (sys == "nes") return cheats::Target::NES;
     if (sys == "snes") return cheats::Target::SNES;
     return cheats::Target::N64;
@@ -387,6 +387,7 @@ CheatList cheats_list_for(const GameEntry& e) {
     if (sys == "n64" || sys == "gba" || sys == "ps1" || sys == "gc" || sys == "nes" || sys == "snes") dbsys = {sys};
     else if (sys == "gb") dbsys = {"gb", "gbc"};
     else if (sys == "gbc") dbsys = {"gbc", "gb"};
+    else if (sys == "wii") dbsys = {"wii", "gc"};
     else return out;
 
     Db* d = hub::db();
@@ -414,12 +415,12 @@ CheatList cheats_list_for(const GameEntry& e) {
         if (!k.empty()) keys.insert(k);
     }
     /* GameCube: the 6-char disc ID (header) is the key, for curated entries and for Dolphin's per-game sections. */
-    std::string gc_id = e.system == System::GC ? lower(e.serial) : std::string();
+    std::string gc_id = (e.system == System::GC || e.system == System::Wii) ? lower(e.serial) : std::string();
     if (gc_id.size() >= 4 && gc_id.size() <= 6) {
         keys.insert(cheats_norm_key(gc_id));
         if (e.gc_rev >= 0) keys.insert(cheats_norm_key(gc_id + "r" + std::to_string(e.gc_rev)));   // curated "GALE01r2"
     } else gc_id.clear();
-    if (e.system == System::GC) region.clear();   // IDs already pin the region
+    if (e.system == System::GC || e.system == System::Wii) region.clear();   // IDs already pin the region
 
     std::vector<Cheat> found;
     std::set<std::string> seen;
@@ -440,10 +441,10 @@ CheatList cheats_list_for(const GameEntry& e) {
 
     for (auto& ds : dbsys) {
         std::vector<const Section*> hits;
-        if (ds == "gc") {
+        if (ds == "gc" || ds == "wii") {
             for (size_t n : {gc_id.size(), (size_t)4, (size_t)3}) {   // GALE01, then GALE and GAL (Dolphin merges the shorter files in)
                 if (gc_id.empty() || n > gc_id.size()) continue;
-                auto it = d->index.find("gc|" + gc_id.substr(0, n));
+                auto it = d->index.find(ds + "|" + gc_id.substr(0, n));
                 if (it == d->index.end()) continue;
                 for (size_t i : it->second) hits.push_back(&d->sections[i]);
             }

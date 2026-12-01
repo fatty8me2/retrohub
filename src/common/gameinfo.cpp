@@ -104,7 +104,7 @@ std::vector<std::string> title_variants(const Query& q) {
         add_forms(t);
         /* "Name (Platform)" disambiguators and trailing editions fall back to the base game's entry */
         std::string l = lower_ascii(t);
-        for (const char* suf : {" master quest", " (gamecube)"}) {
+        for (const char* suf : {" master quest", " (gamecube)", " (wii)"}) {
             size_t n = std::strlen(suf);
             if (l.size() > n && l.compare(l.size() - n, n, suf) == 0) add_forms(t.substr(0, t.size() - n));
         }
@@ -237,6 +237,7 @@ const Db& shared_db(const std::string& dir) {
 std::string platform_qid(const std::string& s) {
     if (s == "n64") return "Q184839";
     if (s == "gc") return "Q182172";
+    if (s == "wii") return "Q8079";
     if (s == "gba") return "Q188642";
     if (s == "gb") return "Q186437";
     if (s == "gbc") return "Q203992";
@@ -603,6 +604,7 @@ ResolveResult resolve_description(const Query& q, const Fetcher& fetch, const Td
 std::string system_display_name(const std::string& s, bool nx2) {
     if (s == "n64") return "Nintendo 64";
     if (s == "gc") return "Nintendo GameCube";
+    if (s == "wii") return "Wii";
     if (s == "gba") return "Game Boy Advance";
     if (s == "gb") return "Game Boy";
     if (s == "gbc") return "Game Boy Color";

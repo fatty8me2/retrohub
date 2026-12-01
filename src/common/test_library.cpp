@@ -697,7 +697,7 @@ int main(int argc, char** argv) {
         CHECK(std::string(console_name(sw)) == "Nintendo Switch" && std::string(console_name(sw2)) == "Nintendo Switch 2" && std::string(console_name(gb)) == "Game Boy");
         CHECK(std::string(console_name("n64")) == "Nintendo 64" && std::string(console_name("zzz")).empty() && std::string(console_name(GameEntry())).empty());
         const std::vector<std::string>& ids = console_ids();
-        CHECK(ids.size() == 15 && ids.front() == "n64" && ids.back() == "switch2");
+        CHECK(ids.size() == 16 && ids.front() == "n64" && ids.back() == "wii");
         size_t at_sw = ids.size(), at_sw2 = ids.size(), n_sw = 0, n_sw2 = 0;
         for (size_t i = 0; i < ids.size(); ++i) { if (ids[i] == "switch") { at_sw = i; ++n_sw; } if (ids[i] == "switch2") { at_sw2 = i; ++n_sw2; } }
         CHECK(n_sw == 1 && n_sw2 == 1 && at_sw2 == at_sw + 1);
