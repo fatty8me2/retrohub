@@ -11,6 +11,7 @@ Branch: `autopilot/2026-12-01-1451` (from 53d54dec84). Run on macOS (arm64): Win
 - (low) qa_gamepack printed hard-coded zeros instead of real values when an install failed.
 - (low) WebSocket client: a single reassembled message is capped at 32 MB and the text queue at 8,192 messages (binary already was), so a broken server can't grow memory without limit (src/net/ws.cpp).
 - (low) Save vault: temp files are now named `<file>.<device>.hubtmp`, so two PCs writing the same file in a live shared folder (NAS/USB) never share a temp file (src/saves/savestore.cpp, with a new no-leftover-temp check in test_saves).
+- (low, macOS/Linux) Save vault on a case-sensitive volume: a second file whose name differs only in case (Save.sav / save.sav) is now reported as a skip in the sync log instead of silently replacing the first in the scan. Not testable on this Mac (its volume is case-insensitive).
 
 ## Improved
 - "Add your game folders" card now names every supported console, not just 6 (Library home).
@@ -33,7 +34,6 @@ Branch: `autopilot/2026-12-01-1451` (from 53d54dec84). Run on macOS (arm64): Win
 
 ## Next ideas
 - Decide on the 3 "needs decision" items below (truncated save backup threshold, prompt before link joins, Windows URL argv handling).
-- Save vault on case-sensitive APFS (macOS) silently skips one of two files differing only in case.
 - Get a sanitizer build working (Windows `/fsanitize=address` in CI, or link the C++ tests with clang++ on macOS).
 - Chase the load-dependent flakes in hub_party_test / scancancel_test.
 
