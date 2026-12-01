@@ -3,10 +3,13 @@
     {
       "version": "1.46.4",
       "date": "2026-11-30",
-      "title": "Under the hood: groundwork for a Mac version",
-      "new": [],
+      "title": "Wii games, and groundwork for a Mac version",
+      "new": [
+        "Wii: Wii games (.iso, .rvz, .wia, .wbfs, .ciso, .gcz) now show up in your library and play in Dolphin, with Wii Remote setup and Wii saves kept in your save vault"
+      ],
       "improved": [
-        "A large internal rework of networking, file handling, process launching and security code so RetroHub can also run on Mac. Windows works the same as before"
+        "A large internal rework of networking, file handling, process launching and security code so RetroHub can also run on Mac",
+        "The first start after updating rescans your whole library once, so it may take a little longer than usual"
       ],
       "fixed": []
     },
