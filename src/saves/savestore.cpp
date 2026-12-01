@@ -177,6 +177,15 @@ ws device_file_tag() {
     return d;
 }
 
+/* Temp file for an atomic write. The sync folder is shared by several PCs, so the name carries this
+ * device's tag: two PCs writing one shared file never share a temp file. Still ends in ".hubtmp"
+ * (the folder scans in this file, cloud.cpp, history.cpp and cloud_engine.cpp skip by that suffix). */
+static ws tmp_name_for(const ws& dst) {
+    ws tag = device_file_tag();
+    if (tag.empty()) return dst + L".hubtmp";   // never share a temp file if the tag is unusable
+    return dst + L"." + tag + L".hubtmp";
+}
+
 ws timestamp_tag() {
     wchar_t b[40];
 #if RH_WIN
@@ -310,7 +319,7 @@ bool commit_tmp(const ws& tmp, const ws& dst) {
 
 bool write_atomic(const ws& dst, const void* data, size_t n, uint64_t ft /*0 = now*/) {
     if (!mkdirs_for_file(dst)) return false;
-    ws tmp = dst + L".hubtmp";
+    ws tmp = tmp_name_for(dst);
     HANDLE h = CreateFileW(lp(tmp).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (h == INVALID_HANDLE_VALUE) return false;
     const uint8_t* p = (const uint8_t*)data;
@@ -329,7 +338,7 @@ bool write_atomic(const ws& dst, const void* data, size_t n, uint64_t ft /*0 = n
 
 bool copy_atomic(const ws& src, const ws& dst, uint64_t ft) {
     if (!mkdirs_for_file(dst)) return false;
-    ws tmp = dst + L".hubtmp";
+    ws tmp = tmp_name_for(dst);
     SetFileAttributesW(lp(tmp).c_str(), FILE_ATTRIBUTE_NORMAL);
     if (!CopyFileW(lp(src).c_str(), lp(tmp).c_str(), FALSE)) return false;
     SetFileAttributesW(lp(tmp).c_str(), FILE_ATTRIBUTE_NORMAL);
@@ -394,7 +403,7 @@ bool commit_tmp(const ws& tmp, const ws& dst) {
 
 bool write_atomic(const ws& dst, const void* data, size_t n, uint64_t ft /*0 = now*/) {
     if (!mkdirs_for_file(dst)) return false;
-    ws tmp = dst + L".hubtmp";
+    ws tmp = tmp_name_for(dst);
     FILE* f = std::fopen(nat(tmp).c_str(), "wb");
     if (!f) return false;
     bool ok = n == 0 || std::fwrite(data, 1, n, f) == n;
@@ -406,7 +415,7 @@ bool write_atomic(const ws& dst, const void* data, size_t n, uint64_t ft /*0 = n
 
 bool copy_atomic(const ws& src, const ws& dst, uint64_t ft) {
     if (!mkdirs_for_file(dst)) return false;
-    ws tmp = dst + L".hubtmp";
+    ws tmp = tmp_name_for(dst);
     std::error_code ec;
     std::filesystem::copy_file(std::filesystem::path(nat(src)), std::filesystem::path(nat(tmp)), std::filesystem::copy_options::overwrite_existing, ec);
     if (ec) return false;
@@ -959,7 +968,7 @@ bool export_zip(const std::string& zip_path, bool include_states, std::string* e
 
     ws dst = W(zip_path);
     if (!mkdirs_for_file(dst)) return fail("cannot create folder for " + zip_path);
-    ws tmp = dst + L".hubtmp";
+    ws tmp = tmp_name_for(dst);
     FILE* f = fopen_ws(tmp, true);
     if (!f) return fail("cannot create " + zip_path);
 
