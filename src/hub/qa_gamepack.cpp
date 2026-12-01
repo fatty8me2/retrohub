@@ -42,7 +42,7 @@ int main(int argc, char** argv) {
         int max_phase = 0; bool saw_total = false;
         while (!fin) { fin = in.poll(&ok); max_phase = std::max(max_phase, in.phase.load()); if (in.all_total.load()) saw_total = true; std::this_thread::sleep_for(std::chrono::milliseconds(5)); }
         std::printf("install ok=%d err=[%s] friendly=[%s] total_known=%d max_phase=%d resumed=%d\n", (int)ok, in.error.c_str(), friendly_error(in.error).c_str(), (int)saw_total, max_phase, (int)in.resumed.load());
-        if (!ok) { std::printf("dir_exists=0 done_marker=0 staging_left=0\n", (int)fs::exists(fs::u8path(install_dir(sys, title))), (int)installed(sys, title), (int)fs::exists(fs::u8path(staging_root()) / sys / safe_name(title))); std::printf("scan_found=0 ghost_after=1\n"); index_shutdown(); return 0; }
+        if (!ok) { std::printf("dir_exists=%d done_marker=%d staging_left=%d\n", (int)fs::exists(fs::u8path(install_dir(sys, title))), (int)installed(sys, title), (int)fs::exists(fs::u8path(staging_root()) / sys / safe_name(title))); std::printf("scan_found=0 ghost_after=1\n"); index_shutdown(); return 0; }
         std::printf("staging_left=%d note=[%s]\n", (int)fs::exists(fs::u8path(staging_root()) / sys / safe_name(title)), in.note.c_str());
         std::vector<hubui::fg::Owned> mine;
         bool found = false;

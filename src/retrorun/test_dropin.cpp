@@ -412,7 +412,7 @@ int main() {
         CHECK(joinfp::check(a, true, o) == joinfp::Verdict::Core, "other core");
         o = a; o.content ^= 5;
         CHECK(joinfp::check(a, true, o) == joinfp::Verdict::Rom && joinfp::refuse_code(joinfp::Verdict::Rom) == joinfp::kRefuseMismatch, "other game");
-        CHECK(joinfp::is_index_file("C:\g\Game.CUE") && joinfp::is_index_file("a.m3u") && !joinfp::is_index_file("a.chd") && !joinfp::is_index_file("nodot"), "index files");
+        CHECK(joinfp::is_index_file("C:\\g\\Game.CUE") && joinfp::is_index_file("a.m3u") && !joinfp::is_index_file("a.chd") && !joinfp::is_index_file("nodot"), "index files");
         CHECK(joinfp::core_id("Beetle", "1.0") != joinfp::core_id("Beetle", "1.1") && joinfp::core_id("Beetle", "1.0") == joinfp::core_id("Beetle", "1.0"), "core id");
     }
     // 4b) a LATE admit (the admit frame is already behind every peer when the message arrives) and a very lossy link: still one game

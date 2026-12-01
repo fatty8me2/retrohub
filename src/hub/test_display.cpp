@@ -12,11 +12,11 @@ static Monitor mon(const char* n, int x, int y, int w, int h, bool primary, int 
 }
 
 int main() {
-    const std::vector<Monitor> two = {mon("\\.\DISPLAY1", 0, 0, 1920, 1080, true), mon("\\.\DISPLAY2", 1920, 0, 2560, 1440, false)};
+    const std::vector<Monitor> two = {mon("\\\\.\\DISPLAY1", 0, 0, 1920, 1080, true), mon("\\\\.\\DISPLAY2", 1920, 0, 2560, 1440, false)};
     const std::vector<Monitor> one = {two[0]};
     Saved s;
     s.rect = Rect{2200, 100, 1280, 780};
-    s.monitor = "\\.\DISPLAY2";
+    s.monitor = "\\\\.\\DISPLAY2";
 
     { // normal restore on the second monitor
         Placement p = plan_start(s, true, two, 1280, 780);
@@ -75,11 +75,11 @@ int main() {
         CHECK(p.rect.w == 1280 && !p.restored);
     }
     { // Open on: move target
-        Rect t = move_target("\\.\DISPLAY2", Rect{100, 100, 1280, 780}, two);
+        Rect t = move_target("\\\\.\\DISPLAY2", Rect{100, 100, 1280, 780}, two);
         CHECK(t.w == 1280 && t.x == 1920 + 640);
-        CHECK(move_target("\\.\DISPLAY9", Rect{0, 0, 1280, 780}, two).w == 0);
+        CHECK(move_target("\\\\.\\DISPLAY9", Rect{0, 0, 1280, 780}, two).w == 0);
         CHECK(move_target("", Rect{0, 0, 1280, 780}, two).x == 320);
-        Rect big = move_target("\\.\DISPLAY1", Rect{0, 0, 5000, 5000}, two);
+        Rect big = move_target("\\\\.\\DISPLAY1", Rect{0, 0, 5000, 5000}, two);
         CHECK(big.w == 1920 && big.h == 1040);
     }
     { // visibility helpers
