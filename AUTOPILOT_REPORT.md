@@ -10,6 +10,7 @@ Branch: `autopilot/2026-12-01-1451` (from 53d54dec84). Run on macOS (arm64): Win
 - (low, macOS) The invite socket is now owner-only before it starts accepting connections, not just after (src/hub/invite.cpp).
 - (low) qa_gamepack printed hard-coded zeros instead of real values when an install failed.
 - (low) WebSocket client: a single reassembled message is capped at 32 MB and the text queue at 8,192 messages (binary already was), so a broken server can't grow memory without limit (src/net/ws.cpp).
+- (low) Save vault: temp files are now named `<file>.<device>.hubtmp`, so two PCs writing the same file in a live shared folder (NAS/USB) never share a temp file (src/saves/savestore.cpp, with a new no-leftover-temp check in test_saves).
 
 ## Improved
 - "Add your game folders" card now names every supported console, not just 6 (Library home).
@@ -26,7 +27,7 @@ Branch: `autopilot/2026-12-01-1451` (from 53d54dec84). Run on macOS (arm64): Win
 - Two flaky tests seen by workers (hub_party_test, scancancel_test) under heavy load; I could not reproduce them (4 full parallel runs + 40 repeats passed). Left on the backlog.
 
 ## Needs your review
-- `src/net/ws.cpp`: the Windows receive branch was changed but could only be read, not compiled, on this Mac. Run Windows CI before merging.
+- `src/net/ws.cpp` and `src/saves/savestore.cpp`: their Windows branches were changed but could only be read, not compiled, on this Mac. Run Windows CI before merging.
 - `src/common/library.cpp` scan cache: a scan that changes nothing no longer writes `library_cache.json`. Covered by a new test in hublibrary_test; worth one real rescan of your own library.
 - Audits that found nothing serious: `retrohub://` URL handling (every URL field is whitelisted, nothing reaches a shell or a path), the JSON parser and UDP/STUN parsing (depth-limited, bounds-checked), and the save vault sync (conflicts and suspicious overwrites are backed up to `_conflicts`). Suspicions from those audits are on the backlog.
 
