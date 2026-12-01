@@ -609,7 +609,7 @@ bool walk(const ws& root, const ws& rel, bool states, FMap& out, std::vector<str
             e.size = (uint64_t)st.st_size;
             e.mtime = ft_from_stat(st);
             e.attrs = 0;
-            out[lower(crel)] = e;
+            if (!out.emplace(lower(crel), e).second) log.push_back("skip case-duplicate " + U(crel));   // case-sensitive volume: Save.sav and save.sav share one key; say so instead of dropping one silently
         }
     }
     closedir(h);
