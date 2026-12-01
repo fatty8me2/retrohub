@@ -24,7 +24,8 @@ Branch: `autopilot/2026-12-01-1451` (from 53d54dec84). Run on macOS (arm64): Win
 - Measured, no change needed: hub UI costs 0.2-1.8 ms/frame with 3,000 games (home, grid, list, search, desk; HUB_FPS_REPORT with HUB_IDLE_SIM=noraster).
 
 ## Fell short
-- AddressSanitizer/UBSan run of the tests on macOS: the tests link through `swiftc`, which I couldn't get to accept the sanitizer runtime in the time box (details below).
+- AddressSanitizer/UBSan run of the tests on macOS: the tests link through `swiftc`, which I couldn't get to accept the sanitizer runtime in the time box (details under "Rejected or abandoned ideas").
+- Audit of how the runners write battery saves / memory paks (retrorun, n64run): the local reader ran out of steps 3 times; back on the backlog, split per file.
 - Two flaky tests seen by workers (hub_party_test, scancancel_test) under heavy load; I could not reproduce them (4 full parallel runs + 40 repeats passed). Left on the backlog.
 
 ## Needs your review
@@ -35,6 +36,7 @@ Branch: `autopilot/2026-12-01-1451` (from 53d54dec84). Run on macOS (arm64): Win
 ## Next ideas
 - Decide on the 3 "needs decision" items below (truncated save backup threshold, prompt before link joins, Windows URL argv handling).
 - Get a sanitizer build working (Windows `/fsanitize=address` in CI, or link the C++ tests with clang++ on macOS).
+- Audit runner save writing (retrorun save_write.h / save_companion.h, n64run mempak.cpp) for data loss.
 - Chase the load-dependent flakes in hub_party_test / scancancel_test.
 
 ## How to build and test (macOS)
