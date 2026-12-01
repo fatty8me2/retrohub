@@ -25,7 +25,7 @@ Branch: `autopilot/2026-12-01-1451` (from 53d54dec84). Run on macOS (arm64): Win
 
 ## Fell short
 - AddressSanitizer/UBSan run of the tests on macOS: the tests link through `swiftc`, which I couldn't get to accept the sanitizer runtime in the time box (details under "Rejected or abandoned ideas").
-- Two flaky tests seen by workers (hub_party_test, scancancel_test) under heavy load; I could not reproduce them (4 full parallel runs + 40 repeats passed). Left on the backlog.
+- Two flaky tests seen by workers (hub_party_test, scancancel_test) under heavy load; I could not reproduce them (4 full parallel runs, 40 repeats idle and 25 repeats with the CPU saturated all passed). Left on the backlog.
 
 ## Needs your review
 - `src/net/ws.cpp` and `src/saves/savestore.cpp`: their Windows branches were changed but could only be read, not compiled, on this Mac. Run Windows CI before merging.
