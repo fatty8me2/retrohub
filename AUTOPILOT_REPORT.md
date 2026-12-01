@@ -25,18 +25,16 @@ Branch: `autopilot/2026-12-01-1451` (from 53d54dec84). Run on macOS (arm64): Win
 
 ## Fell short
 - AddressSanitizer/UBSan run of the tests on macOS: the tests link through `swiftc`, which I couldn't get to accept the sanitizer runtime in the time box (details under "Rejected or abandoned ideas").
-- Audit of how the runners write battery saves / memory paks (retrorun, n64run): the local reader ran out of steps 3 times; back on the backlog, split per file.
 - Two flaky tests seen by workers (hub_party_test, scancancel_test) under heavy load; I could not reproduce them (4 full parallel runs + 40 repeats passed). Left on the backlog.
 
 ## Needs your review
 - `src/net/ws.cpp` and `src/saves/savestore.cpp`: their Windows branches were changed but could only be read, not compiled, on this Mac. Run Windows CI before merging.
 - `src/common/library.cpp` scan cache: a scan that changes nothing no longer writes `library_cache.json`. Covered by a new test in hublibrary_test; worth one real rescan of your own library.
-- Audits that found nothing serious: `retrohub://` URL handling (every URL field is whitelisted, nothing reaches a shell or a path), the JSON parser and UDP/STUN parsing (depth-limited, bounds-checked), and the save vault sync (conflicts and suspicious overwrites are backed up to `_conflicts`). Suspicions from those audits are on the backlog.
+- Audits that found nothing serious: `retrohub://` URL handling (every URL field is whitelisted, nothing reaches a shell or a path), the JSON parser and UDP/STUN parsing (depth-limited, bounds-checked), the save vault sync (conflicts and suspicious overwrites are backed up to `_conflicts`), and the runners' save writing (temp file + atomic rename; the exit write is flushed and retried). Suspicions from those audits are on the backlog.
 
 ## Next ideas
 - Decide on the 3 "needs decision" items below (truncated save backup threshold, prompt before link joins, Windows URL argv handling).
 - Get a sanitizer build working (Windows `/fsanitize=address` in CI, or link the C++ tests with clang++ on macOS).
-- Audit runner save writing (retrorun save_write.h / save_companion.h, n64run mempak.cpp) for data loss.
 - Chase the load-dependent flakes in hub_party_test / scancancel_test.
 
 ## How to build and test (macOS)
