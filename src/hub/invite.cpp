@@ -584,8 +584,9 @@ bool InviteServer::start(const std::wstring& pipe_name) {
     if (fd < 0) return false;
     ::fcntl(fd, F_SETFD, FD_CLOEXEC);
     ::unlink(path.c_str());   // we hold the single-instance lock, so a socket file here is stale
-    if (::bind(fd, (sockaddr*)&addr, sizeof addr) != 0 || ::listen(fd, 8) != 0) { ::close(fd); return false; }
-    ::chmod(path.c_str(), 0600);   // only the current user may talk to it
+    if (::bind(fd, (sockaddr*)&addr, sizeof addr) != 0) { ::close(fd); return false; }
+    ::chmod(path.c_str(), 0600);   // only the current user may talk to it; set before listen(), so nobody else can connect in between
+    if (::listen(fd, 8) != 0) { ::close(fd); ::unlink(path.c_str()); return false; }
     int p[2];
     if (::pipe(p) != 0) { ::close(fd); ::unlink(path.c_str()); return false; }
     ::fcntl(p[0], F_SETFD, FD_CLOEXEC);

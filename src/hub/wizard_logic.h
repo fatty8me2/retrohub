@@ -66,6 +66,7 @@ inline std::string step_title(Step s) {
         case Step::Controller: return "Your controller";
         case Step::Games: return "Find your games";
         case Step::Name: return "Pick your username";
+        case Step::Cloud: return "Cloud saves";
         case Step::Online: return "Online play";
         case Step::Done: return "You're all set";
     }

@@ -164,6 +164,16 @@ int main() {
     r = sync_folder(cl, false);
     CHECK(r.ok && r.pushed == 0 && r.pulled == 0 && r.conflicts == 0);
 
+    {   // atomic writes leave no temp file behind in any vault or the shared sync folder
+        bool any_tmp = false;
+        for (fs::path root : {A, B, cloud})
+            for (auto& e : fs::recursive_directory_iterator(tu::longpath(root))) {
+                std::wstring n = tu::wstr(e.path().filename());
+                if (e.is_regular_file() && n.size() > 7 && n.compare(n.size() - 7, 7, L".hubtmp") == 0) any_tmp = true;
+            }
+        CHECK(!any_tmp);
+    }
+
     printf("[5] simultaneous edits -> one conflict copy, newer wins (B newer)\n");
     useA();
     write_file(A / "n64/mp1/battery/mp1.eep", "A-edit", 30);

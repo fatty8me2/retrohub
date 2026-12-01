@@ -188,7 +188,7 @@ int main() {
     s.cloud_enabled = false;
     s.sync_card_dismissed = true;
     s.smash_save_notice_shown = true;
-    s.cemu_exe = "D:\Wiiu\Cemu.exe";
+    s.cemu_exe = "D:\\Wiiu\\Cemu.exe";
     Settings t;
     CHECK(settings_from_json(settings_to_json(s), &t));
     CHECK(t.name == s.name && t.rom_folders == s.rom_folders && t.server == s.server);

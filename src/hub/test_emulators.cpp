@@ -537,7 +537,7 @@ static void test_sessions(const fs::path& dir) {
     write_text(vslot, "VAULT-X");
     set_mtime(vslot, 0);
     fs::create_directories(dir / "blocked");
-    write_text(dir / "blocked" / "RetroHub", "i am a file, so RetroHub\save-backups cannot be created");
+    write_text(dir / "blocked" / "RetroHub", "i am a file, so RetroHub\\save-backups cannot be created");
     _putenv_s("LOCALAPPDATA", (dir / "blocked").u8string().c_str());
     s = hubemu::begin_session(w, ui, vb.u8string(), vault.u8string());
     CHECK(read_text(usave) == "NEWER-LOCAL" && !s.error.empty());   // the snapshot copy failed: not overwritten

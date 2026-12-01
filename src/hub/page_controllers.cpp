@@ -890,7 +890,12 @@ void page_controllers() {
         ImGui::Dummy(ImVec2(0, sp(1.5f)));
         const char* labels[kNumTabs];
         for (int i = 0; i < kNumTabs; ++i) labels[i] = kTabs[i].label;
+        /* 14 systems are wider than the page at 1280 px: the strip scrolls sideways instead of cutting off Switch / Switch 2.
+         * NavFlattened keeps pad / keyboard navigation moving in and out of it as before (and scrolls the focused tab into view). */
+        ImGui::BeginChild("systab_scroll", ImVec2(0, sp(5.f) + ImGui::GetStyle().ScrollbarSize + sp(0.5f)), ImGuiChildFlags_NavFlattened,
+                          ImGuiWindowFlags_HorizontalScrollbar | ImGuiWindowFlags_NoBackground);
         CTL.tab = ui::segmented("systab", labels, kNumTabs, CTL.tab);
+        ImGui::EndChild();
         ImGui::Dummy(ImVec2(0, sp(1.f)));
     }
     draw_mapping_panel();
