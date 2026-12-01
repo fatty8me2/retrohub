@@ -36,6 +36,7 @@ Branch: `autopilot/2026-12-01-1451` (from 53d54dec84). Run on macOS (arm64): Win
 
 ## Next ideas
 - Decide on the 3 "needs decision" items below (truncated save backup threshold, prompt before link joins, Windows URL argv handling).
+- Profile the remaining ~52 ms of a no-change library rescan (likely the 2.6 MB cache JSON parse) before optimising.
 - Get a sanitizer build working (Windows `/fsanitize=address` in CI, or link the C++ tests with clang++ on macOS).
 - Chase the load-dependent flakes in hub_party_test / scancancel_test.
 
