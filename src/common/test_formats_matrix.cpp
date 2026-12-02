@@ -452,7 +452,7 @@ static std::vector<Recipe> recipes() {
     add("gb", [](const std::string& s, bool g) { return cart("gb", System::GB, s, g, ".gb", make_gb("FAKEGB", 0, 0x1234, 1), false); });
     add("gbc", [](const std::string& s, bool g) { return cart("gbc", System::GBC, s, g, ".gbc", make_gb("FAKEGBC", 0x80, 0xABCD, 1), false); });
     add("gba", [](const std::string& s, bool g) { return cart("gba", System::GBA, s, g, ".gba", make_gba("FAKEGBA", "AFKG", 1), false); });
-    add("nds", [](const std::string& s, bool g) { return cart("nds", System::NDS, s, g, ".nds", make_nds("FAKEDS", "AFKD", 1), false); });
+    add("nds", [](const std::string& s, bool g) { Fx f = cart("nds", System::NDS, s, g, ".nds", make_nds("FAKEDS", "AFKD", 1), true); f.inner_first = true; return f; });
     add("nes", [](const std::string& s, bool g) { Fx f = cart("nes", System::NES, s, g, ".nes", make_nes(1), true); f.inner_first = true; return f; });
     add("snes", [](const std::string& s, bool g) { Fx f = cart("snes", System::SNES, s, g, ".sfc", make_snes(1), true); f.inner_first = true; return f; });
     /* ---- 3DS ---- */

@@ -537,6 +537,16 @@ constexpr uint64_t kGbaMin = 64u * 1024u, kGbaMax = 32u * 1024u * 1024u;
 constexpr uint64_t kGbMin = 32u * 1024u, kGbMax = 8u * 1024u * 1024u;
 constexpr size_t kGcHeader = 0x440;
 
+/* ".rom" is shared with BIOS dumps and other consoles, so a loose .rom counts as N64 only if its first 4 bytes are an N64
+ * header magic: z64 80 37 12 40, v64 37 80 40 12 (byte-swapped), n64 40 12 37 80. Only those 4 bytes are read: the file
+ * may be a cloud placeholder that cannot be read whole. */
+bool n64_magic(const fs::path& p) {
+    std::vector<uint8_t> h;
+    if (!read_at(p, 0, 4, &h)) return false;
+    const uint32_t m = be32(h.data());
+    return m == 0x80371240u || m == 0x37804012u || m == 0x40123780u;
+}
+
 bool id_n64(const fs::path& p, const fs::path& name, GameEntry* e) {
     std::vector<uint8_t> img;
     if (!load_rom(path_utf8(p), &img) || img.size() < 0x40) return false;
@@ -620,7 +630,9 @@ bool id_nds(const fs::path& p, const fs::path& name, uint64_t size, GameEntry* e
     e->system = System::NDS;
     e->serial = code;
     e->key = "nds:" + sanitize_key(code) + "-" + tail;
-    e->title = pretty_title(header_text(h.data(), 12), name);
+    /* The file / archive name wins (the 12 character header says "POKEDUN SORA"); the header only when the name says nothing ("game.nds"). */
+    const std::string nm = title_from_filename(name);
+    e->title = (!nm.empty() && !generic_stem(nm)) ? pretty_title(std::string(), name) : pretty_title(header_text(h.data(), 12), name);
     if (const GameInfo* g = find_game_for("nds", code, std::string())) {
         e->catalog_id = g->id;
         e->title = g->title;
@@ -2532,6 +2544,7 @@ static bool identify_rom(const fs::path& p, const fs::path& name_src, GameEntry*
     GameEntry e;
     bool ok = false;
     if (ext == ".z64" || ext == ".v64" || ext == ".n64") ok = id_n64(p, name_src, &e);
+    else if (ext == ".rom" && n64_magic(p)) ok = id_n64(p, name_src, &e);   // same console, key and title as a .z64 / .v64 / .n64; any other .rom stays out (see loose_skip_reason)
     else if (ext == ".gba") ok = id_gba(p, name_src, size, &e);
     else if (ext == ".gb" || ext == ".gbc") ok = id_gb(p, name_src, size, &e);
     else if (ext == ".nds") ok = id_nds(p, name_src, size, &e);
@@ -3217,7 +3230,7 @@ const char* unsupported_reason(const std::string& ext) {
 }
 
 bool scan_extension(const std::string& ext) {
-    static const char* const kExt[] = {".z64", ".v64", ".n64", ".gba", ".gb", ".gbc", ".iso", ".7z", ".rar",
+    static const char* const kExt[] = {".z64", ".v64", ".n64", ".rom", ".gba", ".gb", ".gbc", ".iso", ".7z", ".rar",
                                        ".gcm", ".rvz", ".wia", ".ciso", ".gcz", ".zip", ".nds", ".nes", ".sfc", ".smc",
                                        ".3ds", ".cci", ".cia", ".cxi", ".3dsx", ".zcci", ".zcia", ".zcxi", ".z3dsx",
                                        ".wua", ".wud", ".wux", ".rpx", ".chd", ".cso", ".cue",
@@ -3262,7 +3275,7 @@ std::string loose_skip_reason(const std::string& path_u8) {
     if (ext == ".cso") return "this compressed disc is not a PlayStation 2 or PSP game RetroHub recognizes";
     if (ext == ".pbp") return "this .pbp is not a PlayStation or PSP game RetroHub recognizes";
     if (ext == ".m3u") return "this playlist does not point at a PlayStation disc RetroHub recognizes";
-    return std::string();   // .bin / .img: stay quiet (BIOS files, loose tracks)
+    return std::string();   // .bin / .img / .rom: stay quiet (BIOS files, loose tracks, .rom that is not N64)
 }
 
 struct Candidate {
