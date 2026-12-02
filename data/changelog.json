@@ -1,6 +1,18 @@
 {
   "versions": [
     {
+      "version": "1.46.5",
+      "date": "2026-12-01",
+      "title": "Library scan fixes",
+      "new": [],
+      "improved": [
+        "Nintendo DS games are now named after their file instead of the short name stored inside the game (for example no more \"POKEDUN SORA\"), unless the file has a generic name like game.nds"
+      ],
+      "fixed": [
+        "Nintendo 64 games saved as .rom files now show up in your library. Other .rom files (such as BIOS dumps) are still left out"
+      ]
+    },
+    {
       "version": "1.46.4",
       "date": "2026-11-30",
       "title": "Wii games, and groundwork for a Mac version",
