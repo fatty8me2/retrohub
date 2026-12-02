@@ -76,6 +76,8 @@ target_link_libraries(hublibrary_test PRIVATE hubcommon hubminiz)
 # Archives (.zip/.7z) of every system: same key as the plain file, no re-identification on rescan, re-unpack on change, rom-cache API.
 add_executable(archives_all_test test_archives_all.cpp)
 target_link_libraries(archives_all_test PRIVATE hubcommon hubminiz)
+add_executable(gamepack2_layout_test test_gamepack2_layout.cpp)
+target_link_libraries(gamepack2_layout_test PRIVATE hubcommon hubminiz)
 
 # Scan cancel (app exit) + ROM-cache clear/trim exclusion against a running scan (scratch dirs).
 add_executable(scancancel_test test_scancancel.cpp)
