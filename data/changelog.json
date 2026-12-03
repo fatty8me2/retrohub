@@ -1,6 +1,16 @@
 {
   "versions": [
     {
+      "version": "1.46.6",
+      "date": "2026-12-03",
+      "title": "Xbox Series in the library",
+      "new": [
+        "Xbox Series: a new console in your library. GTA VI can be installed from the shared pack; after the download, press \"Continue with installer\" to run its setup, and once it finishes the button becomes Play and starts the game's launcher"
+      ],
+      "improved": [],
+      "fixed": []
+    },
+    {
       "version": "1.46.5",
       "date": "2026-12-01",
       "title": "Library scan fixes",
