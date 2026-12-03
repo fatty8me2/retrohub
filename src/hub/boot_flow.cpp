@@ -23,7 +23,7 @@ void play_entry_anim(const hub::GameEntry& e, bool quick, std::function<void(con
     if (!launch) launch = [](const hub::GameEntry& g) { play_entry(g); };
     boot_sync_options();
     const bool headless_skip = g_headless && !std::getenv("HUB_BOOTANIM_FORCE");
-    if (headless_skip || A.proc || A.cloud_gate.phase != CloudGate::Idle || bootanim::active() || is_kanto(e) || e.system == hub::System::Unknown) {
+    if (headless_skip || A.proc || A.cloud_gate.phase != CloudGate::Idle || bootanim::active() || is_kanto(e) || e.system == hub::System::Unknown || e.system == hub::System::Xbox) {
         hub::GameEntry c = e;
         launch(c);   // play_entry reports "already running" etc. itself
         return;

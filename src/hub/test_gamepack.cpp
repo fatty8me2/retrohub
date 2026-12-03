@@ -2,6 +2,8 @@
 #include "gamepack.h"
 
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 
 static int fails = 0;
 #define CHECK(c) do { if (!(c)) { std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); ++fails; } } while (0)
@@ -298,6 +300,32 @@ int main()
             CHECK(pack_only_ghosts(mine, {}, pk, 10).empty());
         }
         CHECK(staging_root().find("gamepack-tmp") != std::string::npos && staging_root().find("gamepack\\") == std::string::npos);
+    }
+
+    {   /* Xbox Series pack games: console names, the code-named folder, installer / launcher lookup */
+        CHECK(console_alias("XboxSeries") == "xbox" && console_alias("Xbox Series X") == "xbox" && console_alias("xbox") == "xbox");
+        CHECK(xbox_alias("SecretSauce") == "Grand Theft Auto VI" && xbox_alias("Mario Kart 64").empty());
+        CHECK(pack_key(xbox_alias("SecretSauce")) == pack_key("Grand Theft Auto VI"));
+        namespace fs = std::filesystem;
+        const fs::path d = fs::temp_directory_path() / "hubgp_xbox_test";
+        std::error_code ec;
+        fs::remove_all(d, ec);
+        fs::create_directories(d / "Game" / "bin", ec);
+        auto touch = [](const fs::path& p) { std::ofstream f(p, std::ios::binary); f << "x"; };
+        CHECK(xbox_setup_exe(d.string()).empty() && xbox_launcher_exe(d.string()).empty());
+        touch(d / "setup.exe"); touch(d / "fg-01.bin"); touch(d / "gamepack.done");
+        CHECK(!xbox_setup_exe(d.string()).empty());
+        CHECK(xbox_launcher_exe(d.string()).empty());   // installer files alone are not a launcher
+        touch(d / "Game" / "unins000.exe"); touch(d / "Game" / "bin" / "vc_redist.x64.exe");
+        CHECK(xbox_launcher_exe(d.string()).empty());
+        touch(d / "Game" / "bin" / "Helper.exe");
+        CHECK(xbox_launcher_exe(d.string()).empty());   // an arbitrary exe is not the launcher
+        touch(d / "Game" / "Americas Launcher.exe");
+        CHECK(xbox_launcher_exe(d.string()).find("Americas Launcher.exe") != std::string::npos);
+        hub::GameEntry e = xbox_entry(d.string(), "Grand Theft Auto VI");
+        CHECK(e.system == hub::System::Xbox && e.key == "xbox:grand-theft-auto-vi" && e.path.find("setup.exe") != std::string::npos);
+        CHECK(fs::path(xbox_game_dir_of(e)) == d);
+        fs::remove_all(d, ec);
     }
 
     if (fails) { std::printf("%d failure(s)\n", fails); return 1; }

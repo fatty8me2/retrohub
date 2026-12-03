@@ -1097,6 +1097,7 @@ const char* system_name(System s) {
     case System::SNES: return "Super Nintendo";
     case System::PSP: return "PlayStation Portable";
     case System::Switch: return "Nintendo Switch";
+    case System::Xbox: return "Xbox Series";
     case System::Wii: return "Wii";
     default:          return "Unknown";
     }
@@ -1118,6 +1119,7 @@ const char* system_short(System s) {
     case System::SNES: return "snes";
     case System::PSP: return "psp";
     case System::Switch: return "switch";
+    case System::Xbox: return "xbox";
     case System::Wii: return "wii";
     default:          return "";
     }
@@ -1140,6 +1142,7 @@ System system_from_short(const std::string& s) {
     if (l == "psp") return System::PSP;
     if (l == "switch") return System::Switch;
     if (l == "wii") return System::Wii;
+    if (l == "xbox") return System::Xbox;
     return System::Unknown;
 }
 

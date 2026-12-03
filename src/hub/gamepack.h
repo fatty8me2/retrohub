@@ -185,6 +185,25 @@ std::vector<hubui::fg::Ghost> pack_only_ghosts(const std::vector<hubui::fg::Owne
                                                const std::vector<hubui::fg::Ghost>& friend_ghosts,
                                                const std::vector<PackGame>& pack, size_t room);
 
+/* ---- Xbox Series (interface only: no emulator). The shared pack's "XboxSeries" folder holds repacks that ship their own Windows installer
+ * (FitGirl: setup.exe + .bin parts). Install = download the files; the player then runs the repack's installer ("Continue with installer"), and once the
+ * game's launcher exists Play starts it. Pure / file-system helpers below; the buttons and the process handling live in xbox_game.cpp. */
+/* Pure: the title a pack folder is shown as when its name is a code name ("SecretSauce" -> "Grand Theft Auto VI"), "" for any other folder. */
+std::string xbox_alias(const std::string& folder_name);
+/* The repack installer in a downloaded game folder (setup*.exe at the top level), "" when there is none. */
+std::string xbox_setup_exe(const std::string& game_dir);
+/* Where the repack installer is told to unpack the game (inside the game folder, so uninstalling the game removes everything). */
+std::string xbox_game_dir(const std::string& game_dir);
+/* The game's launcher once the installer has finished: <game_dir>\launcher.txt (a path, if the player or a future pack names one) wins, else the best
+ * "americas ... launcher" exe under the unpacked game (never setup / unins / redistributables). "" while it is not there yet. */
+std::string xbox_launcher_exe(const std::string& game_dir);
+/* The library entry of an installed Xbox pack game (key xbox:<slug>, path = the installer exe so it never changes when the launcher appears). */
+hub::GameEntry xbox_entry(const std::string& game_dir, const std::string& title);
+/* Every installed (gamepack.done) Xbox pack game under pack_root(). */
+std::vector<hub::GameEntry> xbox_entries();
+/* True for the sentinel the entry path points at (<pack_root>\xbox\<title>\...): the game folder it sits in, else "". */
+std::string xbox_game_dir_of(const hub::GameEntry& e);
+
 /* Background install job (one at a time; the UI keeps a queue). Phases: Looking (find the game in the packs, ask Drive the
  * sizes) -> Downloading -> Finishing (move into the library folder, scan it) -> Preparing (archived disc games unpack once so
  * Play starts instantly; skipped when the unpacked image would not fit the rom-cache limit). */

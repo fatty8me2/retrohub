@@ -50,6 +50,7 @@
 #include "wave3_hooks.h"
 #include "resume_more.h"
 #include "hookshot.h"
+#include "xbox_game.h"
 #include "hookshot_build.h"
 #include "nup_repair.h"
 #include "hub_log.h"
@@ -1356,6 +1357,7 @@ static std::string resume_arg(const hub::GameEntry& e, const std::string& batter
 }
 
 void play_entry(const hub::GameEntry& e_in) {
+    if (e_in.system == hub::System::Xbox) { xbox_play(e_in); return; }   // Xbox Series: the repack's installer, then its launcher (xbox_game.cpp)
     if (launch_blocked("play_entry")) return;
     if (!hubui::launch_allowed(A.proc != nullptr, session_active())) {   // shell-H2: GameCube NetPlay / a 3DS room never set A.proc, so ask every session
         A.resume_key.clear();
