@@ -67,6 +67,7 @@ std::string xbox_play_label(const hub::GameEntry& e) {
     const std::string dir = hubgp::xbox_game_dir_of(e);
     if (dir.empty()) return "Play";
     if (installer_open(dir)) return "Installing...";
+    if (hubgp::xbox_path_is_launcher(e)) return "Play";   // installed outside RetroHub: there is no installer to continue
     return launcher_of(e, dir).empty() ? "Continue with installer" : "Play";
 }
 
@@ -85,7 +86,7 @@ void xbox_play(const hub::GameEntry& e) {
         else set_notice("Could not start " + e.title + "'s launcher.", 10.0);
         return;
     }
-    if (hubgp::xbox_path_is_launcher(e)) { set_notice(e.title + "'s launcher is missing. Reinstall the game, then press Rescan.", 10.0); return; }
+    if (hubgp::xbox_path_is_launcher(e)) { set_notice(e.title + "'s launcher is missing (the game was moved or uninstalled). Press Rescan to update your library.", 10.0); return; }
     const std::string setup = hubgp::xbox_setup_exe(dir);
     if (setup.empty()) { set_notice("The installer for " + e.title + " is missing. Reinstall it from the library.", 10.0); return; }
     {   // the repack's installer unpacks into <game folder>\Game (pre-filled; the player can still change it)

@@ -1397,7 +1397,9 @@ static std::vector<std::pair<std::string, std::string>> uninstall_list() {
         for (DWORD i = 0;; ++i) {
             wchar_t name[256];
             DWORD nl = 256;
-            if (RegEnumKeyExW(k, i, name, &nl, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) break;
+            const LONG r = RegEnumKeyExW(k, i, name, &nl, nullptr, nullptr, nullptr, nullptr);
+            if (r == ERROR_MORE_DATA) continue;   // an over-long key name: skip it, keep listing the rest
+            if (r != ERROR_SUCCESS) break;
             auto val = [&](const wchar_t* field) {
                 wchar_t buf[1024];
                 DWORD bl = sizeof buf;
