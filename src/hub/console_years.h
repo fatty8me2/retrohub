@@ -35,6 +35,7 @@ inline constexpr ConsoleLaunch kConsoleLaunches[] = {
     {"3ds", 2011, true},        // Japan, February 2011
     {"wiiu", 2012, false},      // North America, November 2012
     {"switch", 2017, false},    // worldwide, March 2017
+    {"xbox", 2020, false},      // Xbox Series X|S, worldwide, November 2020
     {"switch2", 2025, false},   // worldwide, June 2025
 };
 

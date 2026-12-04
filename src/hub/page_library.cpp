@@ -5,6 +5,7 @@
 #include "libview_ui.h"
 #include "convenience.h"
 #include "gamepack.h"
+#include "xbox_game.h"
 #include "wiiu_meta.h"
 #include "homefun.h"
 #include "hack_ui.h"
@@ -163,14 +164,17 @@ float action_row(const hub::GameEntry& e, float bh, bool draw, ImVec2 at, bool c
     bool gc = e.system == hub::System::GC;
     bool online = supports_online(e) || gc;
     if (gc && supports_online(e)) gc = false;   // online-capable GameCube games get the normal Play Online button
-    float gap = sp(1.5f), play_w = sp(compact ? 15.f : 18.f), on_w = compact ? bh : sp(21.f);
+    const bool xbox = is_xbox(e);   // Xbox Series: the main button is "Continue with installer" until the repack is installed, then Play
+    float gap = sp(1.5f), play_w = sp(xbox ? (compact ? 21.f : 25.f) : compact ? 15.f : 18.f), on_w = compact ? bh : sp(21.f);
     float total = play_w;
     if (online) total += gap + on_w;
     total += (gap + bh) * 2;
     if (!draw) return total;
     ImGui::SetCursorScreenPos(at);
-    const bool resume = has_resume(e);   // one press: launch and load the auto state (plain Play when there is none)
-    if (button(resume ? "Resume" : "Play", ImVec2(play_w, bh), true, idle, ui::Icon::Play)) { hub::GameEntry c = e; if (resume) play_entry_anim(c, true, [](const hub::GameEntry& g) { resume_entry(g, -1); }); else play_entry_anim(c, true); }
+    const bool resume = !xbox && has_resume(e);   // one press: launch and load the auto state (plain Play when there is none)
+    if (xbox) {
+        if (button(xbox_play_label(e).c_str(), ImVec2(play_w, bh), true, idle && xbox_can_press(e), ui::Icon::Play)) xbox_play(e);
+    } else if (button(resume ? "Resume" : "Play", ImVec2(play_w, bh), true, idle, ui::Icon::Play)) { hub::GameEntry c = e; if (resume) play_entry_anim(c, true, [](const hub::GameEntry& g) { resume_entry(g, -1); }); else play_entry_anim(c, true); }
     if (!idle && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", hubui::launch_busy_reason(A.proc != nullptr));
     else if (resume && ImGui::IsItemHovered()) ImGui::SetTooltip("Continue from where you left off");
     g_play_focused = ImGui::IsItemFocused() && ImGui::GetIO().NavVisible;
@@ -696,7 +700,7 @@ void selected_bar(const hub::GameEntry& e) {
 void library_filter_chips() {
     struct Chip { const char* label; const char* sys; };
     static const Chip chips[] = {{"All", ""}, {"N64", "n64"}, {"GameCube", "gc"}, {"PlayStation", "ps1"}, {"Wii", "wii"}, {"Wii U", "wiiu"}, {"3DS", "3ds"},
-                                {"Nintendo DS", "nds"}, {"PS2", "ps2"}, {"PSP", "psp"}, {"Switch", "switch"}, {"Switch 2", "switch2"}, {"NES", "nes"}, {"SNES", "snes"}, {"GBA", "gba"}, {"GBC", "gbc"}, {"Game Boy", "gb"}};
+                                {"Nintendo DS", "nds"}, {"PS2", "ps2"}, {"PSP", "psp"}, {"Switch", "switch"}, {"Switch 2", "switch2"}, {"Xbox Series", "xbox"}, {"NES", "nes"}, {"SNES", "snes"}, {"GBA", "gba"}, {"GBC", "gbc"}, {"Game Boy", "gb"}};
     std::map<std::string, int>& counts = A.chip_counts;
     /* At big UI sizes the wrapped chip rows alone could fill the page and push the grid out of view: the rows live in a child that is as tall as
      * its rows, up to about a quarter of the page, and scrolls past that. (Padding-free, so at normal sizes it looks exactly like before.) */

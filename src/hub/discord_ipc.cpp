@@ -33,7 +33,7 @@ struct Ipc {
 
 #if RH_WIN
 using Conn = HANDLE;
-const Conn kNoConn = kNoConn;
+const Conn kNoConn = INVALID_HANDLE_VALUE;
 
 Conn open_pipe() {
     for (int i = 0; i < 10; ++i) {
@@ -44,7 +44,7 @@ Conn open_pipe() {
     }
     return kNoConn;
 }
-void conn_close(Conn h) { conn_close(h); }
+void conn_close(Conn h) { CloseHandle(h); }
 bool write_all(Conn h, const std::string& s) {
     DWORD w = 0;
     return WriteFile(h, s.data(), (DWORD)s.size(), &w, nullptr) && w == s.size();

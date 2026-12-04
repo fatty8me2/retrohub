@@ -2,6 +2,10 @@
 #include "gamepack.h"
 
 #include <cstdio>
+#include <filesystem>
+#include <algorithm>
+#include <fstream>
+#include <map>
 
 static int fails = 0;
 #define CHECK(c) do { if (!(c)) { std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); ++fails; } } while (0)
@@ -300,6 +304,74 @@ int main()
         CHECK(staging_root().find("gamepack-tmp") != std::string::npos && staging_root().find("gamepack\\") == std::string::npos);
     }
 
+    {   /* Xbox Series pack games: console names, the code-named folder, installer / launcher lookup */
+        CHECK(console_alias("XboxSeries") == "xbox" && console_alias("Xbox Series X") == "xbox" && console_alias("xbox") == "xbox");
+        CHECK(xbox_alias("SecretSauce") == "Grand Theft Auto VI" && xbox_alias("Mario Kart 64").empty());
+        CHECK(pack_key(xbox_alias("SecretSauce")) == pack_key("Grand Theft Auto VI"));
+        namespace fs = std::filesystem;
+        const fs::path d = fs::temp_directory_path() / "hubgp_xbox_test";
+        std::error_code ec;
+        fs::remove_all(d, ec);
+        fs::create_directories(d / "Game" / "bin", ec);
+        auto touch = [](const fs::path& p) { std::ofstream f(p, std::ios::binary); f << "x"; };
+        CHECK(xbox_setup_exe(d.string()).empty() && xbox_launcher_exe(d.string()).empty());
+        touch(d / "setup.exe"); touch(d / "fg-01.bin"); touch(d / "gamepack.done");
+        CHECK(!xbox_setup_exe(d.string()).empty());
+        CHECK(xbox_launcher_exe(d.string()).empty());   // installer files alone are not a launcher
+        touch(d / "Game" / "unins000.exe"); touch(d / "Game" / "bin" / "vc_redist.x64.exe");
+        CHECK(xbox_launcher_exe(d.string()).empty());
+        touch(d / "Game" / "bin" / "Helper.exe");
+        CHECK(xbox_launcher_exe(d.string()).empty());   // an arbitrary exe is not the launcher
+        touch(d / "Game" / "Americas Launcher.exe");
+        CHECK(xbox_launcher_exe(d.string()).find("Americas Launcher.exe") != std::string::npos);
+        hub::GameEntry e = xbox_entry(d.string(), "Grand Theft Auto VI");
+        CHECK(e.system == hub::System::Xbox && e.key == "xbox:grand-theft-auto-vi" && e.path.find("setup.exe") != std::string::npos);
+        CHECK(fs::path(xbox_game_dir_of(e)) == d);
+        CHECK(!xbox_path_is_launcher(e));   // a pack install points at its installer
+        fs::remove_all(d, ec);
+
+        // a copy the player installed by hand (Windows uninstall list): launcher at the top, a lowercase "game" folder with other exes
+        const fs::path g = fs::temp_directory_path() / "hubgp_xbox_ext" / "Grand Theft Auto VI";
+        fs::remove_all(g.parent_path(), ec);
+        fs::create_directories(g / "game", ec);
+        touch(g / "unins000.exe"); touch(g / "game" / "game_scarlett_master.exe"); touch(g / "game" / "darner.exe");
+        CHECK(xbox_installed_entry("Grand Theft Auto VI", g.string()).key.empty());   // no launcher yet: not installed
+        touch(g / "AmericasLauncher.exe");
+        hub::GameEntry x = xbox_installed_entry("Grand Theft Auto VI", g.string());
+        CHECK(x.key == "xbox:grand-theft-auto-vi" && x.system == hub::System::Xbox && x.title == "Grand Theft Auto VI");
+        CHECK(fs::path(x.path) == g / "AmericasLauncher.exe" && xbox_path_is_launcher(x));
+        CHECK(fs::path(xbox_game_dir_of(x)) == g);
+        CHECK(xbox_installed_entry("Grand Theft Auto V", g.string()).key.empty());       // another program's entry is ignored
+        CHECK(xbox_installed_entry("Grand Theft Auto VI", (g / "nope").string()).key.empty());
+        fs::remove_all(g.parent_path(), ec);
+    }
+
+    {   // games buried in collection folders (the real GamePack2 shape): NES/Nintendo/*, N64/N64/ROMS/*, N64/N64/EMULATEURS skipped
+        CHECK(sub_kind("ROMS") == SubKind::Collection && sub_kind("Nintendo") == SubKind::Collection && sub_kind("Super Nintendo") == SubKind::Collection);
+        CHECK(sub_kind("N64") == SubKind::Collection && sub_kind("N64 ALL ROMS MEGAPACK") == SubKind::Collection && sub_kind("Games") == SubKind::Collection);
+        CHECK(sub_kind("EMULATEURS") == SubKind::Skip && sub_kind("ps2Bios") == SubKind::Skip && sub_kind("__MACOSX") == SubKind::Skip && sub_kind("Tools") == SubKind::Skip);
+        CHECK(sub_kind("Pokemon - Emerald Version (USA, Europe)") == SubKind::Game && sub_kind("SecretSauce") == SubKind::Game);
+        CHECK(sub_kind("From Software Collection") == SubKind::Game && sub_kind("Mario Party 2 (U) [!]") == SubKind::Game);
+        CHECK(sub_kind("Biosphere") == SubKind::Game && sub_kind("BioShock 2") == SubKind::Game && sub_kind("gba_bios") == SubKind::Skip &&sub_kind("GBA BIOS") == SubKind::Skip && sub_kind("Sonic Mega Collection") == SubKind::Game);
+        std::map<std::string, std::vector<Entry>> drive = {
+            {"n64", {{"c1", "N64", true}, {"f1", "Paper Mario (USA).zip", false}, {"g1", "Mario Kart 64 (U) [!]", true}}},
+            {"c1", {{"c2", "ROMS", true}, {"e1", "EMULATEURS", true}, {"nf", "pack.nfo", false}, {"loop", "N64", true}}},
+            {"c2", {{"r1", "Star Fox 64 (U) [!].z64", false}, {"r2", "Wave Race 64 (U) (V1.1) [!].z64", false}}},
+            {"e1", {{"x1", "Project64 v1.6.exe", false}}},
+            {"loop", {{"c1", "N64", true}}},   // a shortcut back to c1: opened once only
+        };
+        int calls = 0;
+        auto lister = [&](const std::string& id, std::vector<Entry>* o) { ++calls; auto it = drive.find(id); if (it == drive.end()) return false; *o = it->second; return true; };
+        std::vector<Entry> got;
+        CHECK(flatten_console("n64", lister, &got));
+        std::vector<std::string> names; for (const Entry& e : got) names.push_back(e.name);
+        CHECK(names.size() == 5);
+        auto has = [&](const char* n) { return std::find(names.begin(), names.end(), n) != names.end(); };
+        CHECK(has("Paper Mario (USA).zip") && has("Mario Kart 64 (U) [!]") && has("Star Fox 64 (U) [!].z64") && has("Wave Race 64 (U) (V1.1) [!].z64") && has("pack.nfo"));
+        CHECK(!has("ROMS") && !has("N64") && !has("EMULATEURS") && !has("Project64 v1.6.exe"));
+        CHECK(calls <= 4);
+        CHECK(!flatten_console("missing", lister, &got) && got.empty());
+    }
     if (fails) { std::printf("%d failure(s)\n", fails); return 1; }
     std::printf("gamepack: ok\n");
     return 0;

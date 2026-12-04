@@ -1,6 +1,62 @@
 {
   "versions": [
     {
+      "version": "1.46.8",
+      "date": "2026-12-04",
+      "title": "GTA VI you installed yourself counts",
+      "new": [],
+      "improved": [],
+      "fixed": [
+        "GTA VI installed outside RetroHub (by running the repack's setup yourself, to any folder) is now found and shows as installed in your Xbox Series library; Play starts its Americas launcher. Press Rescan if it does not appear right away"
+      ]
+    },
+    {
+      "version": "1.46.7",
+      "date": "2026-12-03",
+      "title": "All your shared pack games show up",
+      "new": [],
+      "improved": [],
+      "fixed": [
+        "Games in a shared Google Drive pack that sit one or two folders deeper (for example GBA/ROMS, NES/Nintendo, SNES/Super Nintendo or N64/N64/ROMS) now show up in your library and install. Emulator, BIOS and tool folders in a pack are no longer listed as games",
+        "A game whose name starts with \"Bio\" (such as BioShock) is no longer hidden from a shared pack as if it were a BIOS"
+      ]
+    },
+    {
+      "version": "1.46.6",
+      "date": "2026-12-03",
+      "title": "Xbox Series in the library",
+      "new": [
+        "Xbox Series: a new console in your library. GTA VI can be installed from the shared pack; after the download, press \"Continue with installer\" to run its setup, and once it finishes the button becomes Play and starts the game's launcher"
+      ],
+      "improved": [],
+      "fixed": []
+    },
+    {
+      "version": "1.46.5",
+      "date": "2026-12-01",
+      "title": "Library scan fixes",
+      "new": [],
+      "improved": [
+        "Nintendo DS games are now named after their file instead of the short name stored inside the game (for example no more \"POKEDUN SORA\"), unless the file has a generic name like game.nds"
+      ],
+      "fixed": [
+        "Nintendo 64 games saved as .rom files now show up in your library. Other .rom files (such as BIOS dumps) are still left out"
+      ]
+    },
+    {
+      "version": "1.46.4",
+      "date": "2026-11-30",
+      "title": "Wii games, and groundwork for a Mac version",
+      "new": [
+        "Wii: Wii games (.iso, .rvz, .wia, .wbfs, .ciso, .gcz) now show up in your library and play in Dolphin, with Wii Remote setup and Wii saves kept in your save vault"
+      ],
+      "improved": [
+        "A large internal rework of networking, file handling, process launching and security code so RetroHub can also run on Mac",
+        "The first start after updating rescans your whole library once, so it may take a little longer than usual"
+      ],
+      "fixed": []
+    },
+    {
       "version": "1.46.3",
       "date": "2026-11-22",
       "title": "Twilight Princess HD fixes",

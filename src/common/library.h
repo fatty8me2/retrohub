@@ -20,7 +20,8 @@ enum class System { Unknown = 0, N64, GBA, GB, GBC, GC,
     SNES,    // Super Nintendo (libretro via retrorun)
     PSP,     // PlayStation Portable (PPSSPP, downloaded on demand)
     Switch,  // Nintendo Switch and Switch 2 (Lichii, downloaded on demand; the player supplies keys + firmware)
-    Wii };   // Nintendo Wii (Dolphin, downloaded on demand)
+    Wii,     // Nintendo Wii (Dolphin, downloaded on demand)
+    Xbox };  // Xbox Series: interface only (no emulator). Games come from the shared pack and run their own installer / launcher (src/hub/xbox_game.h)
 /* GB/GBC/GBA run as one lockstepped console online (retrorun --net); the room can share the host's save with everyone. */
 inline bool is_lockstep_gb_system(System s) { return s == System::GB || s == System::GBC || s == System::GBA; }
 

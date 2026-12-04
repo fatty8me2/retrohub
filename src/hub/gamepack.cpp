@@ -189,6 +189,7 @@ std::string console_alias(const std::string& name) {
         {"snes", "snes"}, {"superfamicom", "snes"}, {"supernintendo", "snes"}, {"supernintendoentertainmentsystem", "snes"},
         {"switch", "switch"}, {"nintendoswitch", "switch"}, {"nx", "switch"},
         {"switch2", "switch"}, {"nintendoswitch2", "switch"}, {"nx2", "switch"},
+        {"xbox", "xbox"}, {"xboxseries", "xbox"}, {"xboxseriesx", "xbox"}, {"xboxseriess", "xbox"}, {"xboxseriesxs", "xbox"}, {"xsx", "xbox"},
     };
     for (auto& m : map) if (l == m[0]) return m[1];
     return "";
@@ -196,10 +197,15 @@ std::string console_alias(const std::string& name) {
 
 bool console_code(const std::string& name) { return !console_alias(name).empty(); }
 
+std::string xbox_alias(const std::string& folder_name) {
+    if (pack_key(folder_name) == "secretsauce") return "Grand Theft Auto VI";   // the code-named folder in the Xbox Series pack
+    return "";
+}
+
 /* A pack entry's game key: a game folder's name, or a loose game file's name without its extension. Notes, readmes
  * and other non-game files give "". */
 static std::string entry_key(const Entry& e) {
-    if (e.is_folder) return pack_key(e.name);
+    if (e.is_folder) { std::string a = xbox_alias(e.name); return pack_key(a.empty() ? e.name : a); }
     size_t dot = e.name.find_last_of('.');
     if (dot == std::string::npos || dot == 0) return "";
     std::string ext = lower_name(e.name.substr(dot + 1));
@@ -485,6 +491,62 @@ bool list_folder(const std::string& folder_id, std::vector<Entry>* out) {
     return true;
 }
 
+/* A word ending in "bios": "BIOS", "ps2Bios", "gba_bios.bin", not "Biosphere" / "BioShock". */
+static bool bios_name(const std::string& name) {
+    std::string w;
+    auto end_bios = [&] { return w.size() >= 4 && w.compare(w.size() - 4, 4, "bios") == 0; };
+    for (char c : name) {
+        unsigned char u = (unsigned char)c;
+        if (std::isalnum(u)) w += (char)std::tolower(u);
+        else { if (end_bios()) return true; w.clear(); }
+    }
+    return end_bios();
+}
+
+SubKind sub_kind(const std::string& name) {
+    std::string l;   // lower case letters and digits only: "Super Nintendo" -> "supernintendo"
+    std::vector<std::string> ws; std::string w;
+    for (char c : name) {
+        unsigned char u = (unsigned char)c;
+        if (std::isalnum(u)) { l += (char)std::tolower(u); w += (char)std::tolower(u); }
+        else if (!w.empty()) { ws.push_back(w); w.clear(); }
+    }
+    if (!w.empty()) ws.push_back(w);
+    for (const char* x : {"emulat", "macosx", "plugin"}) if (l.find(x) != std::string::npos) return SubKind::Skip;
+    if (bios_name(name)) return SubKind::Skip;   // "BIOS", "ps2Bios", "GBA BIOS" but not "Biosphere"
+    for (const char* x : {"tools", "tool", "utilities", "utils", "programs", "saves", "cheats", "patches"}) if (l == x) return SubKind::Skip;
+    if (!console_alias(name).empty()) return SubKind::Collection;   // "N64" inside the N64 folder, "Super Nintendo" inside SNES
+    for (const char* x : {"roms", "rom", "games", "game", "nintendo", "sega", "sony", "all", "allgames", "allroms", "mygames", "romset", "fullset"})
+        if (l == x) return SubKind::Collection;
+    for (const std::string& x : ws)   // whole words only ("From Software" is not "roms")
+        if (x == "roms" || x == "romset" || x == "romsets" || x == "megapack" || x == "fullset") return SubKind::Collection;
+    return SubKind::Game;
+}
+
+bool flatten_console(const std::string& folder_id, const std::function<bool(const std::string&, std::vector<Entry>*)>& lister, std::vector<Entry>* out) {
+    out->clear();
+    std::vector<Entry> top;
+    if (!lister(folder_id, &top)) return false;
+    std::set<std::string> seen{folder_id};   // shortcuts can loop back: open each folder once
+    std::function<void(const std::vector<Entry>&, int)> add = [&](const std::vector<Entry>& es, int depth) {
+        for (const Entry& e : es) {
+            if (!e.is_folder) { out->push_back(e); continue; }
+            SubKind k = sub_kind(e.name);
+            if (k == SubKind::Skip) continue;
+            if (k == SubKind::Game) { out->push_back(e); continue; }
+            if (depth >= 3 || !seen.insert(e.id).second) continue;   // too deep, or already opened: a collection is never itself a game
+            std::vector<Entry> inner;
+            if (lister(e.id, &inner)) add(inner, depth + 1);   // a collection that fails to list adds nothing (never a fake game named "ROMS")
+        }
+    };
+    add(top, 1);
+    return true;
+}
+
+bool list_console(const std::string& folder_id, std::vector<Entry>* out) {
+    return flatten_console(folder_id, [](const std::string& id, std::vector<Entry>* o) { return list_folder(id, o); }, out);
+}
+
 /* The id of `sys`'s subfolder inside pack root `root_id` ("" when absent or on error). */
 static std::string sys_subfolder(const std::string& root_id, const std::string& sys) {
     if (root_id.empty()) return "";
@@ -510,7 +572,7 @@ std::string match_game(const std::string& sys_short, const std::string& title, c
     std::vector<Entry> all; std::vector<std::string> keys;
     for (const std::string& s : sources) {
         std::vector<Entry> entries;
-        if (!list_folder(s, &entries)) continue;
+        if (!list_console(s, &entries)) continue;
         for (const Entry& e : entries) { all.push_back(e); keys.push_back(entry_key(e)); }
     }
     int i = pack_pick(keys, want);
@@ -1103,14 +1165,15 @@ void index_refresh(const std::vector<std::string>& roots) {
         auto list_into = [&](const char* folder_id, const std::string& sys) {
             if (!folder_id || !folder_id[0] || IX.stop.load()) return false;
             std::vector<Entry> entries;
-            if (!list_folder(folder_id, &entries)) return false;
+            if (!list_console(folder_id, &entries)) return false;
             std::lock_guard<std::mutex> lk(IX.mu);
             for (const Entry& e : entries) {
                 std::string k = entry_key(e);
                 if (k.empty()) continue;
                 IX.titles[sys].insert(k);
-                if (lower_name(e.name).find("bios") != std::string::npos) continue;   // a BIOS folder is not a game
-                std::string t = display_title(e.name);
+                if (bios_name(e.name)) continue;   // a BIOS folder / file is not a game ("BioShock" is)
+                std::string t = e.is_folder ? xbox_alias(e.name) : std::string();
+                if (t.empty()) t = display_title(e.name);
                 if (t.empty()) continue;
                 auto& m = IX.games[sys];
                 if (m.find(k) == m.end()) { m[k] = t; IX.hints[sys][k] = pack_hint(e.name); ++IX.epoch; }
@@ -1223,6 +1286,160 @@ bool index_source(const std::string& sys_short) {
 std::string staging_root() { return hub::data_dir() + "gamepack-tmp" GP_SEP; }
 std::string install_dir(const std::string& sys_short, const std::string& title) { return S(P(pack_root()) / sys_short / safe_name(title)); }
 
+/* ---- Xbox Series pack games (see gamepack.h) ---- */
+static bool xbox_noise_exe(const std::string& lname) {
+    for (const char* x : {"setup", "unins", "vc_redist", "vcredist", "dxsetup", "dxwebsetup", "directx", "dotnet", "oalinst", "crashpad", "crashreport", "uninstall"})
+        if (lname.rfind(x, 0) == 0) return true;
+    return lname.find("redist") != std::string::npos;
+}
+
+std::string xbox_setup_exe(const std::string& game_dir) {
+    std::error_code ec;
+    for (fs::directory_iterator it(P(game_dir), ec), end; !ec && it != end; it.increment(ec)) {
+        if (!it->is_regular_file(ec)) continue;
+        std::string n = lower_name(S(it->path().filename()));
+        if (n.size() > 8 && n.rfind("setup", 0) == 0 && n.compare(n.size() - 4, 4, ".exe") == 0) return S(it->path());
+        if (n == "setup.exe") return S(it->path());
+    }
+    return "";
+}
+
+std::string xbox_game_dir(const std::string& game_dir) { return S(P(game_dir) / "Game"); }
+
+static std::string xbox_find_launcher(const std::string& dir);
+
+std::string xbox_launcher_exe(const std::string& game_dir) {
+    std::error_code ec;
+    {   // an explicit launcher.txt: first line, absolute or relative to the game folder
+        std::ifstream f(P(game_dir) / "launcher.txt", std::ios::binary);
+        std::string line;
+        if (f && std::getline(f, line)) {
+            while (!line.empty() && (line.back() == '\r' || line.back() == '\n' || line.back() == ' ')) line.pop_back();
+            if (!line.empty()) {
+                fs::path p = P(line);
+                if (p.is_relative()) p = P(game_dir) / p;
+                if (fs::is_regular_file(p, ec)) return S(p);
+            }
+        }
+    }
+    return xbox_find_launcher(xbox_game_dir(game_dir));
+}
+
+/* The best "americas ... launcher" exe under `dir` (4 folders deep at most), "" when there is none. */
+static std::string xbox_find_launcher(const std::string& dir) {
+    std::error_code ec;
+    const fs::path root = P(dir);
+    std::string best;
+    int best_score = 0;
+    for (fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
+        if (it.depth() > 4) { it.disable_recursion_pending(); continue; }
+        if (!it->is_regular_file(ec)) continue;
+        std::string n = lower_name(S(it->path().filename()));
+        if (n.size() < 5 || n.compare(n.size() - 4, 4, ".exe") != 0 || xbox_noise_exe(n)) continue;
+        int score = (n.find("americas") != std::string::npos ? 2 : 0) + (n.find("launch") != std::string::npos ? 1 : 0);
+        if (n.find("americas") != std::string::npos && n.find("launch") == std::string::npos) score = 2;
+        if (score > best_score || (score == best_score && score > 0 && it.depth() < 1)) { best_score = score; best = S(it->path()); }
+    }
+    return best_score > 0 ? best : "";
+}
+
+hub::GameEntry xbox_entry(const std::string& game_dir, const std::string& title) {
+    hub::GameEntry e;
+    e.system = hub::System::Xbox;
+    e.title = title;
+    std::string slug;
+    for (char c : title) { unsigned char u = (unsigned char)c; if (std::isalnum(u)) slug += (char)std::tolower(u); else if (!slug.empty() && slug.back() != '-') slug += '-'; }
+    while (!slug.empty() && slug.back() == '-') slug.pop_back();
+    e.key = "xbox:" + slug;
+    e.path = xbox_setup_exe(game_dir);
+    if (e.path.empty()) e.path = S(P(game_dir) / "gamepack.done");
+    std::error_code ec;
+    auto sz = fs::file_size(P(e.path), ec);
+    e.size = ec ? 0 : (uint64_t)sz;
+    return e;
+}
+
+std::vector<std::string> xbox_titles() { return {xbox_alias("SecretSauce")}; }
+
+hub::GameEntry xbox_installed_entry(const std::string& display_name, const std::string& install_dir) {
+    hub::GameEntry none;
+    if (display_name.empty() || install_dir.empty()) return none;
+    std::string title;
+    for (const std::string& t : xbox_titles()) if (pack_key(t) == pack_key(display_name)) title = t;
+    if (title.empty()) return none;
+    std::error_code ec;
+    if (!fs::is_directory(P(install_dir), ec)) return none;
+    const std::string launcher = xbox_find_launcher(install_dir);   // the install folder itself (a repack run by hand has no Game subfolder)
+    if (launcher.empty()) return none;
+    hub::GameEntry e = xbox_entry(install_dir, title);   // same key as a pack install, so the shared-pack card counts it as owned
+    e.path = launcher;
+    auto sz = fs::file_size(P(launcher), ec);
+    e.size = ec ? 0 : (uint64_t)sz;
+    return e;
+}
+
+bool xbox_path_is_launcher(const hub::GameEntry& e) {
+    if (e.system != hub::System::Xbox || e.path.empty()) return false;
+    std::string n = lower_name(S(P(e.path).filename()));
+    if (n.size() < 5 || n.compare(n.size() - 4, 4, ".exe") != 0 || xbox_noise_exe(n)) return false;
+    return n.find("americas") != std::string::npos || n.find("launch") != std::string::npos;
+}
+
+#if defined(_WIN32)
+/* (DisplayName, InstallLocation) of every program in Windows' installed-programs list (machine 64/32-bit views + this user). */
+static std::vector<std::pair<std::string, std::string>> uninstall_list() {
+    std::vector<std::pair<std::string, std::string>> out;
+    const wchar_t* sub = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
+    struct View { HKEY root; REGSAM sam; };
+    for (const View& v : {View{HKEY_LOCAL_MACHINE, KEY_WOW64_64KEY}, View{HKEY_LOCAL_MACHINE, KEY_WOW64_32KEY}, View{HKEY_CURRENT_USER, 0}}) {
+        HKEY k = nullptr;
+        if (RegOpenKeyExW(v.root, sub, 0, KEY_READ | v.sam, &k) != ERROR_SUCCESS) continue;
+        for (DWORD i = 0;; ++i) {
+            wchar_t name[256];
+            DWORD nl = 256;
+            const LONG r = RegEnumKeyExW(k, i, name, &nl, nullptr, nullptr, nullptr, nullptr);
+            if (r == ERROR_MORE_DATA) continue;   // an over-long key name: skip it, keep listing the rest
+            if (r != ERROR_SUCCESS) break;
+            auto val = [&](const wchar_t* field) {
+                wchar_t buf[1024];
+                DWORD bl = sizeof buf;
+                if (RegGetValueW(k, name, field, RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ, nullptr, buf, &bl) != ERROR_SUCCESS) return std::string();
+                return S(fs::path(std::wstring(buf)));
+            };
+            std::string dn = val(L"DisplayName"), loc = val(L"InstallLocation");
+            if (!dn.empty() && !loc.empty()) out.emplace_back(dn, loc);
+        }
+        RegCloseKey(k);
+    }
+    return out;
+}
+#endif
+
+std::vector<hub::GameEntry> xbox_entries() {
+    std::vector<hub::GameEntry> v;
+    std::set<std::string> keys;
+    std::error_code ec;
+    const fs::path root = P(pack_root()) / "xbox";
+    for (fs::directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code e2;
+        if (!it->is_directory(e2) || !fs::is_regular_file(it->path() / "gamepack.done", e2)) continue;
+        v.push_back(xbox_entry(S(it->path()), S(it->path().filename())));
+        keys.insert(v.back().key);
+    }
+#if defined(_WIN32)
+    for (const auto& p : uninstall_list()) {   // copies installed outside RetroHub (e.g. the repack run by hand into D:\Games)
+        hub::GameEntry e = xbox_installed_entry(p.first, p.second);
+        if (!e.key.empty() && keys.insert(e.key).second) v.push_back(e);
+    }
+#endif
+    return v;
+}
+
+std::string xbox_game_dir_of(const hub::GameEntry& e) {
+    if (e.system != hub::System::Xbox || e.path.empty()) return "";
+    return S(P(e.path).parent_path());
+}
+
 bool uninstall(const std::string& sys_short, const std::string& title) {
     if (sys_short.empty() || safe_name(title).empty()) return false;
     std::error_code ec;
@@ -1253,7 +1470,7 @@ static bool resolve_game(const std::string& sys, const std::string& title, const
     std::vector<std::string> keys;
     for (const std::string& s : sources) {
         std::vector<Entry> games;
-        if (!list_folder(s, &games)) continue;
+        if (!list_console(s, &games)) continue;
         any_listed = true;
         for (const Entry& g : games) { cands.push_back(g); keys.push_back(entry_key(g)); }
     }
@@ -1366,7 +1583,19 @@ void Installer::start(const std::string& sys, const std::string& title, const st
                         }
                         if (!r && e == "cancelled" && !keep.load()) { std::error_code e5; fs::remove_all(stage, e5); }   // a failure keeps the .part files for a resume; a cancel is a clean slate
                         std::vector<hub::GameEntry> found;
-                        if (r) {   // find what is in the folder; unpack archived disc games now so the first Play starts at once
+                        if (r && this->sys == "xbox") {   // a repack with its own installer: nothing to identify, the installer exe is the proof
+                            if (xbox_setup_exe(S(final_dir)).empty()) {
+                                std::error_code e6;
+                                fs::remove_all(final_dir, e6);
+                                r = false;
+                                e = "The shared copy of " + this->title + " has no installer in it yet (it may still be uploading). Try again later.";
+                            } else {
+                                { std::ofstream m(S(final_dir / "gamepack.done"), std::ios::binary); m << "ok"; }
+                                found.push_back(xbox_entry(S(final_dir), this->title));
+                                std::lock_guard<std::mutex> lk(mu);
+                                note = "Downloaded. Press \"Continue with installer\" to finish setting " + this->title + " up.";
+                            }
+                        } else if (r) {   // find what is in the folder; unpack archived disc games now so the first Play starts at once
                             found = hub::scan_library({S(final_dir)}, nullptr);
                             if (found.empty()) {   // the files are not a game RetroHub can identify: say so, keep nothing, no marker
                                 bool disc = false;

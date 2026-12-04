@@ -17,7 +17,10 @@ int main(int argc, char** argv) {
         auto roots = parse_links(argc > 2 ? argv[2] : "");
         index_refresh(roots);
         for (int i = 0; i < 1200; ++i) { std::this_thread::sleep_for(std::chrono::milliseconds(100)); if (i > 5 && index_last_attempt_ms() && index_state("n64") != IndexState::Checking && index_state("ps1") != IndexState::Checking && index_state("gc") != IndexState::Checking && index_state("gba") != IndexState::Checking && index_state("gbc") != IndexState::Checking && index_state("nds") != IndexState::Checking) break; }
-        for (int i = 0; i < 50; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        {   // extra roots (big collection folders) are read after the built-in consoles: wait until the index stops growing (10 s quiet, 3 min max)
+            unsigned last = index_epoch(); int quiet = 0;
+            for (int i = 0; i < 1800 && quiet < 100; ++i) { std::this_thread::sleep_for(std::chrono::milliseconds(100)); unsigned e = index_epoch(); if (e == last) ++quiet; else { last = e; quiet = 0; } }
+        }
         auto games = index_games();
         std::string cur;
         for (const auto& g : games) { if (g.sys != cur) { cur = g.sys; std::printf("== %s\n", cur.c_str()); } std::printf("  %s   [%s]\n", g.title.c_str(), g.key.c_str()); }

@@ -95,7 +95,7 @@ const char* sys_short_c(hub::System s) {
         case hub::System::N64: return "N64"; case hub::System::GBA: return "GBA"; case hub::System::GB: return "GB"; case hub::System::GBC: return "GBC";
         case hub::System::GC: return "GC"; case hub::System::Wii: return "Wii"; case hub::System::N3DS: return "3DS"; case hub::System::WiiU: return "Wii U"; case hub::System::NDS: return "DS";
         case hub::System::PS1: return "PS1"; case hub::System::PS2: return "PS2"; case hub::System::NES: return "NES"; case hub::System::SNES: return "SNES";
-        case hub::System::PSP: return "PSP"; case hub::System::Switch: return "SWITCH"; default: return "?";
+        case hub::System::PSP: return "PSP"; case hub::System::Switch: return "SWITCH"; case hub::System::Xbox: return "XBOX"; default: return "?";
     }
 }
 hub::System sys_of(int idx) { return is_ghost(idx) ? hub::system_from_short(ghost_of(idx).sys) : A.lib[(size_t)idx].system; }

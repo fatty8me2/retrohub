@@ -1,6 +1,7 @@
 #include "app.h"
 #include "gameinfo.h"
 #include "gamepack.h"
+#include "xbox_game.h"
 #include "art.h"
 #include "cases_audit.h"
 #include "ui_sheet.h"
@@ -339,6 +340,7 @@ static void gamepack_finished(bool success) {
 }
 
 void poll_gamepack() {
+    xbox_tick();
     gamepack_self_heal_tick();
     if (g_has_pending_uninstall) { g_has_pending_uninstall = false; hub::GameEntry e = g_pending_uninstall; gamepack_uninstall(e); }
     if (GP.state == hubgp::Installer::Working) GP.speed.add(ImGui::GetTime(), GP.bytes_so_far());

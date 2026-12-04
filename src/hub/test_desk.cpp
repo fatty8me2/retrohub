@@ -154,7 +154,7 @@ int main() {
         for (const std::string& c : co) CHECK(hub::launch_year(c) >= 1970 && hub::launch_year(c) <= 2100);
         const std::vector<std::string>& d = desk_console_order();
         CHECK(d.size() == co.size() && std::set<std::string>(d.begin(), d.end()) == std::set<std::string>(co.begin(), co.end()));
-        CHECK((d == std::vector<std::string>{"nes", "gb", "snes", "ps1", "n64", "gbc", "ps2", "gc", "gba", "nds", "psp", "wii", "3ds", "wiiu", "switch", "switch2"}));
+        CHECK((d == std::vector<std::string>{"nes", "gb", "snes", "ps1", "n64", "gbc", "ps2", "gc", "gba", "nds", "psp", "wii", "3ds", "wiiu", "switch", "xbox", "switch2"}));
         for (size_t i = 1; i < d.size(); ++i) CHECK(hub::launch_year(d[i - 1]) <= hub::launch_year(d[i]));
         /* ties: the home console first (GameCube / GBA 2001), then the id (DS / PSP 2004); a console without a year last */
         CHECK(hub::launch_less("gc", "gba") && !hub::launch_less("gba", "gc"));

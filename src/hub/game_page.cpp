@@ -1,6 +1,7 @@
 /* The game page as host-independent pieces (see game_page.h). game_page_view.cpp lays them out inside a ui::sheet for both hosts. */
 #include "app.h"
 #include "game_page.h"
+#include "xbox_game.h"
 #include "game_page_layout.h"
 #include "winutil.h"
 #include "launch_guard_logic.h"
@@ -598,6 +599,7 @@ std::vector<Action> primary_actions(Ctx& c) {
         a.icon = ui::Icon::Play;
         a.width = sp(17.f);
         a.enabled = idle;
+        if (is_xbox(e)) { a.label = xbox_play_label(e); a.width = sp(25.f); a.enabled = idle && xbox_can_press(e); }   // Xbox Series: Continue with installer / Installing... / Play
         a.primary = true;
         a.default_focus = true;
         a.act = "play";

@@ -398,7 +398,7 @@ int main() {
 
     /* All Games: grouped by console */
     {
-        const std::vector<std::string> want = {"n64", "gc", "ps1", "wii", "wiiu", "3ds", "nds", "ps2", "psp", "switch", "switch2", "nes", "snes", "gba", "gbc", "gb"};   // Nintendo Switch 2 is its own console right after Switch
+        const std::vector<std::string> want = {"n64", "gc", "ps1", "wii", "wiiu", "3ds", "nds", "ps2", "psp", "switch", "switch2", "xbox", "nes", "snes", "gba", "gbc", "gb"};   // Nintendo Switch 2 is its own console right after Switch
         CHECK(console_order() == want);
         CHECK(system_shelf_title("switch") == "Nintendo Switch" && system_shelf_title("switch2") == "Nintendo Switch 2");
         CHECK(system_shelf_title("wii") == "Wii");
