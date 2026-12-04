@@ -918,16 +918,35 @@ void paint_back(Ctx& x, const Face& f, const CaseDraw& d, const Style& st, CaseK
         const int np = has_pics ? bk->nshots : 0;
         const float gap = pw * 0.03f, tw = np > 0 ? (pw - gap * (float)(np - 1)) / (float)np : 0.f;
         float pic_h = np > 0 ? std::min(tw * 0.78f, H * 0.27f) : 0.f;
-        const bool label = has_pics && bk->shots_label && *bk->shots_label;
+        bool label = has_pics && bk->shots_label && *bk->shots_label;
         const float bs0 = std::max(7.f, std::min(W * 0.054f, 19.f));
-        float pics_y0 = row_y0 - H * 0.02f - pic_h, text_bottom = pics_y0 - (label ? cs * 1.8f : H * 0.014f);
-        if (!has_pics) text_bottom = row_y0 - H * 0.016f;
         // the description; a short one is set a little larger so the page does not look empty
         const char* desc = bk && bk->desc && *bk->desc ? bk->desc : "No description for this game yet.";
-        const float room = std::max(0.f, text_bottom - y);
         const float est_lines = (float)std::strlen(desc) * bs0 * 0.5f / std::max(1.f, pw);
-        const float bs = est_lines * bs0 * 1.3f < room * 0.4f ? std::min(bs0 * (has_pics ? 1.22f : 1.4f), 24.f) : bs0;
-        const int max_lines = (int)std::floor(room / (bs * 1.3f));
+        // room_for is the original text-bottom maths for a given picture-strip height, and the original body font formula is
+        // evaluated against the untouched layout, so backs that already fit are bit-for-bit unchanged.
+        auto room_for = [&](float ph) {
+            const float tb = ph > 0.f ? row_y0 - H * 0.02f - ph - (label ? cs * 1.8f : H * 0.014f) : row_y0 - H * 0.016f;
+            return std::max(0.f, tb - y);
+        };
+        float bs = est_lines * bs0 * 1.3f < room_for(pic_h) * 0.4f ? std::min(bs0 * (has_pics ? 1.22f : 1.4f), 24.f) : bs0;
+        // a real description always keeps room for at least 3 lines (never silently dropped): reclaim space in order - shrink the
+        // picture strip down to H * 0.12, drop the strip if still short, then reduce the body font in ~3 percent steps down to
+        // 15 percent smaller. One consistent (pic_h, label, bs) triple; max_lines comes from exactly that triple and drives both
+        // the wrap cache and the draw loop, so text never paints past what fits.
+        auto fit_lines = [&](float ph) { return (int)std::floor(room_for(ph) / (bs * 1.3f)); };
+        const bool desc_real = bk && bk->desc && *bk->desc;
+
+        int max_lines = fit_lines(pic_h);
+        if (desc_real && max_lines < 3) {
+            while (pic_h > H * 0.12f && fit_lines(pic_h) < 3) pic_h = std::max(H * 0.12f, pic_h * 0.8f);
+            if (fit_lines(pic_h) < 3 && pic_h > 0.f) { pic_h = 0.f; label = false; }
+            const float bs_min = std::max(6.f, bs0 * 0.85f);
+            while (fit_lines(pic_h) < 3 && bs > bs_min + 0.01f) bs = std::max(bs_min, bs * 0.97f);
+            max_lines = std::max(fit_lines(pic_h), 1);   // never force more lines than fit; the wrap helper ellipsizes the last visible one
+        }
+        float pics_y0 = row_y0 - H * 0.02f - pic_h, text_bottom = pics_y0 - (label ? cs * 1.8f : H * 0.014f);
+        if (!has_pics) text_bottom = row_y0 - H * 0.016f;
         int shown = 0;
         if (max_lines >= 1) {
             if (bk && (bk->lines_w != pw || bk->lines_size != bs || bk->lines_max != max_lines)) {   // wrap once per size; the last visible line carries its "..."
