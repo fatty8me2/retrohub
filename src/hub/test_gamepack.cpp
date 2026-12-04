@@ -3,7 +3,9 @@
 
 #include <cstdio>
 #include <filesystem>
+#include <algorithm>
 #include <fstream>
+#include <map>
 
 static int fails = 0;
 #define CHECK(c) do { if (!(c)) { std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); ++fails; } } while (0)
@@ -328,6 +330,32 @@ int main()
         fs::remove_all(d, ec);
     }
 
+    {   // games buried in collection folders (the real GamePack2 shape): NES/Nintendo/*, N64/N64/ROMS/*, N64/N64/EMULATEURS skipped
+        CHECK(sub_kind("ROMS") == SubKind::Collection && sub_kind("Nintendo") == SubKind::Collection && sub_kind("Super Nintendo") == SubKind::Collection);
+        CHECK(sub_kind("N64") == SubKind::Collection && sub_kind("N64 ALL ROMS MEGAPACK") == SubKind::Collection && sub_kind("Games") == SubKind::Collection);
+        CHECK(sub_kind("EMULATEURS") == SubKind::Skip && sub_kind("ps2Bios") == SubKind::Skip && sub_kind("__MACOSX") == SubKind::Skip && sub_kind("Tools") == SubKind::Skip);
+        CHECK(sub_kind("Pokemon - Emerald Version (USA, Europe)") == SubKind::Game && sub_kind("SecretSauce") == SubKind::Game);
+        CHECK(sub_kind("From Software Collection") == SubKind::Game && sub_kind("Mario Party 2 (U) [!]") == SubKind::Game);
+        CHECK(sub_kind("Biosphere") == SubKind::Game && sub_kind("BioShock 2") == SubKind::Game && sub_kind("gba_bios") == SubKind::Skip &&sub_kind("GBA BIOS") == SubKind::Skip && sub_kind("Sonic Mega Collection") == SubKind::Game);
+        std::map<std::string, std::vector<Entry>> drive = {
+            {"n64", {{"c1", "N64", true}, {"f1", "Paper Mario (USA).zip", false}, {"g1", "Mario Kart 64 (U) [!]", true}}},
+            {"c1", {{"c2", "ROMS", true}, {"e1", "EMULATEURS", true}, {"nf", "pack.nfo", false}, {"loop", "N64", true}}},
+            {"c2", {{"r1", "Star Fox 64 (U) [!].z64", false}, {"r2", "Wave Race 64 (U) (V1.1) [!].z64", false}}},
+            {"e1", {{"x1", "Project64 v1.6.exe", false}}},
+            {"loop", {{"c1", "N64", true}}},   // a shortcut back to c1: opened once only
+        };
+        int calls = 0;
+        auto lister = [&](const std::string& id, std::vector<Entry>* o) { ++calls; auto it = drive.find(id); if (it == drive.end()) return false; *o = it->second; return true; };
+        std::vector<Entry> got;
+        CHECK(flatten_console("n64", lister, &got));
+        std::vector<std::string> names; for (const Entry& e : got) names.push_back(e.name);
+        CHECK(names.size() == 5);
+        auto has = [&](const char* n) { return std::find(names.begin(), names.end(), n) != names.end(); };
+        CHECK(has("Paper Mario (USA).zip") && has("Mario Kart 64 (U) [!]") && has("Star Fox 64 (U) [!].z64") && has("Wave Race 64 (U) (V1.1) [!].z64") && has("pack.nfo"));
+        CHECK(!has("ROMS") && !has("N64") && !has("EMULATEURS") && !has("Project64 v1.6.exe"));
+        CHECK(calls <= 4);
+        CHECK(!flatten_console("missing", lister, &got) && got.empty());
+    }
     if (fails) { std::printf("%d failure(s)\n", fails); return 1; }
     std::printf("gamepack: ok\n");
     return 0;

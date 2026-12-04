@@ -491,6 +491,62 @@ bool list_folder(const std::string& folder_id, std::vector<Entry>* out) {
     return true;
 }
 
+/* A word ending in "bios": "BIOS", "ps2Bios", "gba_bios.bin", not "Biosphere" / "BioShock". */
+static bool bios_name(const std::string& name) {
+    std::string w;
+    auto end_bios = [&] { return w.size() >= 4 && w.compare(w.size() - 4, 4, "bios") == 0; };
+    for (char c : name) {
+        unsigned char u = (unsigned char)c;
+        if (std::isalnum(u)) w += (char)std::tolower(u);
+        else { if (end_bios()) return true; w.clear(); }
+    }
+    return end_bios();
+}
+
+SubKind sub_kind(const std::string& name) {
+    std::string l;   // lower case letters and digits only: "Super Nintendo" -> "supernintendo"
+    std::vector<std::string> ws; std::string w;
+    for (char c : name) {
+        unsigned char u = (unsigned char)c;
+        if (std::isalnum(u)) { l += (char)std::tolower(u); w += (char)std::tolower(u); }
+        else if (!w.empty()) { ws.push_back(w); w.clear(); }
+    }
+    if (!w.empty()) ws.push_back(w);
+    for (const char* x : {"emulat", "macosx", "plugin"}) if (l.find(x) != std::string::npos) return SubKind::Skip;
+    if (bios_name(name)) return SubKind::Skip;   // "BIOS", "ps2Bios", "GBA BIOS" but not "Biosphere"
+    for (const char* x : {"tools", "tool", "utilities", "utils", "programs", "saves", "cheats", "patches"}) if (l == x) return SubKind::Skip;
+    if (!console_alias(name).empty()) return SubKind::Collection;   // "N64" inside the N64 folder, "Super Nintendo" inside SNES
+    for (const char* x : {"roms", "rom", "games", "game", "nintendo", "sega", "sony", "all", "allgames", "allroms", "mygames", "romset", "fullset"})
+        if (l == x) return SubKind::Collection;
+    for (const std::string& x : ws)   // whole words only ("From Software" is not "roms")
+        if (x == "roms" || x == "romset" || x == "romsets" || x == "megapack" || x == "fullset") return SubKind::Collection;
+    return SubKind::Game;
+}
+
+bool flatten_console(const std::string& folder_id, const std::function<bool(const std::string&, std::vector<Entry>*)>& lister, std::vector<Entry>* out) {
+    out->clear();
+    std::vector<Entry> top;
+    if (!lister(folder_id, &top)) return false;
+    std::set<std::string> seen{folder_id};   // shortcuts can loop back: open each folder once
+    std::function<void(const std::vector<Entry>&, int)> add = [&](const std::vector<Entry>& es, int depth) {
+        for (const Entry& e : es) {
+            if (!e.is_folder) { out->push_back(e); continue; }
+            SubKind k = sub_kind(e.name);
+            if (k == SubKind::Skip) continue;
+            if (k == SubKind::Game) { out->push_back(e); continue; }
+            if (depth >= 3 || !seen.insert(e.id).second) continue;   // too deep, or already opened: a collection is never itself a game
+            std::vector<Entry> inner;
+            if (lister(e.id, &inner)) add(inner, depth + 1);   // a collection that fails to list adds nothing (never a fake game named "ROMS")
+        }
+    };
+    add(top, 1);
+    return true;
+}
+
+bool list_console(const std::string& folder_id, std::vector<Entry>* out) {
+    return flatten_console(folder_id, [](const std::string& id, std::vector<Entry>* o) { return list_folder(id, o); }, out);
+}
+
 /* The id of `sys`'s subfolder inside pack root `root_id` ("" when absent or on error). */
 static std::string sys_subfolder(const std::string& root_id, const std::string& sys) {
     if (root_id.empty()) return "";
@@ -516,7 +572,7 @@ std::string match_game(const std::string& sys_short, const std::string& title, c
     std::vector<Entry> all; std::vector<std::string> keys;
     for (const std::string& s : sources) {
         std::vector<Entry> entries;
-        if (!list_folder(s, &entries)) continue;
+        if (!list_console(s, &entries)) continue;
         for (const Entry& e : entries) { all.push_back(e); keys.push_back(entry_key(e)); }
     }
     int i = pack_pick(keys, want);
@@ -1109,13 +1165,13 @@ void index_refresh(const std::vector<std::string>& roots) {
         auto list_into = [&](const char* folder_id, const std::string& sys) {
             if (!folder_id || !folder_id[0] || IX.stop.load()) return false;
             std::vector<Entry> entries;
-            if (!list_folder(folder_id, &entries)) return false;
+            if (!list_console(folder_id, &entries)) return false;
             std::lock_guard<std::mutex> lk(IX.mu);
             for (const Entry& e : entries) {
                 std::string k = entry_key(e);
                 if (k.empty()) continue;
                 IX.titles[sys].insert(k);
-                if (lower_name(e.name).find("bios") != std::string::npos) continue;   // a BIOS folder is not a game
+                if (bios_name(e.name)) continue;   // a BIOS folder / file is not a game ("BioShock" is)
                 std::string t = e.is_folder ? xbox_alias(e.name) : std::string();
                 if (t.empty()) t = display_title(e.name);
                 if (t.empty()) continue;
@@ -1342,7 +1398,7 @@ static bool resolve_game(const std::string& sys, const std::string& title, const
     std::vector<std::string> keys;
     for (const std::string& s : sources) {
         std::vector<Entry> games;
-        if (!list_folder(s, &games)) continue;
+        if (!list_console(s, &games)) continue;
         any_listed = true;
         for (const Entry& g : games) { cands.push_back(g); keys.push_back(entry_key(g)); }
     }

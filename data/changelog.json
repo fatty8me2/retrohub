@@ -1,6 +1,17 @@
 {
   "versions": [
     {
+      "version": "1.46.7",
+      "date": "2026-12-03",
+      "title": "All your shared pack games show up",
+      "new": [],
+      "improved": [],
+      "fixed": [
+        "Games in a shared Google Drive pack that sit one or two folders deeper (for example GBA/ROMS, NES/Nintendo, SNES/Super Nintendo or N64/N64/ROMS) now show up in your library and install. Emulator, BIOS and tool folders in a pack are no longer listed as games",
+        "A game whose name starts with \"Bio\" (such as BioShock) is no longer hidden from a shared pack as if it were a BIOS"
+      ]
+    },
+    {
       "version": "1.46.6",
       "date": "2026-12-03",
       "title": "Xbox Series in the library",

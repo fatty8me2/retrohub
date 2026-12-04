@@ -8,6 +8,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -77,6 +78,17 @@ bool console_code(const std::string& name);
 
 /* List a Drive folder. Returns false on network error (out is left empty). */
 bool list_folder(const std::string& folder_id, std::vector<Entry>* out);
+
+/* Pure: what a subfolder of a console folder holds. Game: one game's files (the usual "<Console>/<Game>/" layout).
+ * Collection: a folder of many games that packs often bury them in ("ROMS", "Games", "N64", "Super Nintendo", "Nintendo",
+ * "... ROMS MEGAPACK"); its games count as if they sat in the console folder. Skip: emulators, BIOS, tools, __MACOSX. */
+enum class SubKind { Game, Collection, Skip };
+SubKind sub_kind(const std::string& folder_name);
+
+/* A console folder's games: its own entries plus the games inside collection subfolders, down to 3 levels (Skip folders
+ * and collections past the limit dropped). `lister` lists one folder (list_folder in the app; a fake in tests). False when the console folder itself could not be listed. */
+bool flatten_console(const std::string& folder_id, const std::function<bool(const std::string&, std::vector<Entry>*)>& lister, std::vector<Entry>* out);
+bool list_console(const std::string& folder_id, std::vector<Entry>* out);
 
 /* The game subfolder of `sys_short` whose name matches `title` (norm_title on both sides), in the built-in pack or
  * in one of `roots` (extra shared folders with the same layout: a subfolder per console). "" when absent. */
