@@ -488,7 +488,10 @@ void gameinfo_case_info(const hub::GameEntry& e, const std::string& catalog_titl
     out->year = m.year ? m.year : s.on.year;
     out->players = m.players;
     out->desc = s.on.description;
-    if (out->desc.empty() && s.st != Slot::Loading) {   // looked up and nothing found (or offline): say what we know, never invent plot
+    /* The generated line is shown even while the slot is still Loading: a back that stays blank until the network answers is the bug this
+     * replaces. A later real Wikipedia/GameTDB text takes over on its own, because a lookup that lands ticks the generation and the
+     * callers re-read. */
+    if (out->desc.empty()) {   // nothing found yet (or offline): say what we know, never invent plot
         out->desc = gameinfo::generated_description(q, m, s.on, e.nx2);
         out->desc_generated = true;
     }

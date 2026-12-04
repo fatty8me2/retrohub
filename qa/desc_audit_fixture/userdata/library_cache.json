@@ -1,0 +1,66 @@
+{
+ "version": 14,
+ "files": [
+  {
+   "p": "roms/n64/zelda.z64",
+   "s": 1,
+   "m": 2,
+   "ok": true,
+   "k": "n64:abc",
+   "sys": "n64",
+   "t": "The Legend of Zelda: Ocarina of Time (USA)",
+   "sn": "NUS-ZSSE-USA",
+   "c": "",
+   "is": "",
+   "lp": "roms/n64/zelda.z64"
+  },
+  {
+   "p": "roms/snes/supermario.klg",
+   "s": 1,
+   "m": 2,
+   "ok": true,
+   "k": "snes:def",
+   "sys": "snes",
+   "t": "Super Mario All-Stars",
+   "sn": "",
+   "c": "",
+   "is": "",
+   "lp": "roms/snes/supermario.klg"
+  },
+  {
+   "p": "roms/gba/advance.gba",
+   "s": 1,
+   "m": 2,
+   "ok": true,
+   "k": "gba:ghi",
+   "sys": "gba",
+   "t": "Mario & Luigi: Superstar Saga",
+   "sn": "",
+   "c": "",
+   "is": "",
+   "lp": "roms/gba/advance.gba"
+  },
+  {
+   "p": "roms/ps1/disc.bin",
+   "s": 1,
+   "m": 2,
+   "ok": true,
+   "k": "ps1:jkl",
+   "sys": "ps1",
+   "t": "Ridge Racer Type 4 (Europe)",
+   "sn": "SCES-00256",
+   "c": "",
+   "is": "",
+   "lp": "roms/ps1/disc.bin"
+  },
+  {
+   "p": "roms/n64/bios.z64",
+   "s": 1,
+   "m": 2,
+   "ok": false,
+   "sk": "no header",
+   "sys": "",
+   "t": ""
+  }
+ ]
+}

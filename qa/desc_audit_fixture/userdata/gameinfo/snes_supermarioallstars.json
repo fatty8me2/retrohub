@@ -1,0 +1,21 @@
+{
+ "v": 1,
+ "status": "ok",
+ "fetched": 1700000000,
+ "qid": "Q123",
+ "label": "Super Mario All-Stars",
+ "description": "",
+ "url": "https://en.wikipedia.org/wiki/Super_Mario_All-Stars",
+ "source": "Wikipedia",
+ "rev": 3,
+ "esrb": "E",
+ "pegi": "",
+ "developer": "Nintendo",
+ "publisher": "Nintendo",
+ "genre": "Platform",
+ "year": 1996,
+ "image": "",
+ "image_w": 0,
+ "image_h": 0,
+ "ratings": []
+}

@@ -230,8 +230,10 @@ void cases_back_info(int idx) {
         const GameInfo* cat = catalog_for(e);
         CaseInfo ci;
         gameinfo_case_info(e, cat ? cat->title : std::string(), true, &ci);
-        CS.b_desc = ci.desc;
-        if (CS.b_desc.empty() && cat) CS.b_desc = cat->blurb;
+        /* The shown text is the generated placeholder only when it is the generated one and the blurb did not take over. */
+        const std::string blurb = cat ? cat->blurb : std::string();
+        CS.b_desc = hubui::cases::case_back_description(ci.desc, ci.desc_generated, blurb);
+        CS.back.desc_generated = ci.desc_generated && !ci.desc.empty() && CS.b_desc == ci.desc;
         CS.b_genre = !ci.genre.empty() ? ci.genre : (cat ? cat->genre : std::string());
         CS.b_maker = ci.maker;
         CS.b_pub = ci.publisher;
@@ -239,12 +241,14 @@ void cases_back_info(int idx) {
         year = ci.year > 0 ? ci.year : (cat ? cat->year : 0);
         if (ci.players > 0) players = ci.players;
         else if (cat && cat->max_players > 0) players = cat->max_players;
-        CS.back.desc_generated = ci.desc_generated;
         if (g_headless && CS.shot_mode == "flip" && cases_fake_lib()) {   // screenshot aid: a description, only for the fake library (a real library shows its real data)
             if (CS.b_desc.empty()) CS.b_desc = "Race, battle and trade across a colourful world. Collect every cup, unlock hidden tracks and challenge friends in split-screen for up to four players. A story mode adds a grand adventure with new characters to meet along the way.";
             if (CS.b_genre.empty()) CS.b_genre = "Racing";
             if (year == 0) year = 2001;
         }
+        /* The shown text is the generated placeholder when it is what case_back_description picked from the generated source (the real
+         * text or the blurb took over otherwise). Single assignment, after CS.b_desc is final. */
+        CS.back.desc_generated = ci.desc_generated && !ci.desc.empty() && CS.b_desc == ci.desc;
     }
     CS.back.desc = CS.b_desc.c_str();
     CS.back.genre = CS.b_genre.c_str();
@@ -321,11 +325,19 @@ void cases_collect_back(int idx) {
     cases_back_info(idx);
     cases_back_pics(idx);
 }
-/* Every frame while a case is flipped: the pictures arriving, the description arriving. */
+/* Every frame while a case is flipped: the pictures arriving, the description arriving. A blank description, or one that is still the
+ * generated placeholder, is re-read at most once a second as well, so a lookup that finished without ticking the generation (or a game
+ * whose lookup was never started: offline / throttled) still recovers. */
 void cases_back_poll() {
     if (CS.back_key.empty() || CS.back_idx < 0) return;
     cases_back_pics(CS.back_idx);
-    if (CS.back_gen != gameinfo_generation()) cases_back_info(CS.back_idx);
+    const uint64_t gen = gameinfo_generation();
+    static double next_try = 0;
+    const bool weak = CS.back.desc_generated || std::string(CS.back.desc).empty();
+    const bool due = weak && ImGui::GetTime() >= next_try;
+    if (weak && due) next_try = ImGui::GetTime() + 1.0;   // at most one retry per second while the text is weak
+    else if (!weak) next_try = 0;
+    if (gen != CS.back_gen || due) cases_back_info(CS.back_idx);
 }
 
 /* ---- hits ---- */
@@ -692,7 +704,10 @@ void draw_cases(Disp& D) {
             } else {
                 if (!CS.x_fav) {
                     const Mode m = on_flip_tap(CS.mode);
-                    if (m == Mode::Flip && !is_ghost(cur_idx)) cases_collect_back(cur_idx);
+                    if (m == Mode::Flip && !is_ghost(cur_idx)) {
+                        gameinfo_prefetch(A.lib[(size_t)cur_idx], true);   // the flipped case's own lookup, urgent, at flip time (the +-2 sweep's o == 0 prefetch is for the settled browse; this covers flipping before it runs / offline retry)
+                        cases_collect_back(cur_idx);
+                    }
                     CS.mode = m;
                     shot_trace("cases-flip", m == Mode::Flip ? "front->back" : "back->front");
                 }

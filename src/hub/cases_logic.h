@@ -33,6 +33,20 @@ struct SlotPose {
     float alpha = 1;
 };
 inline float smoothstep01(float t) { t = std::max(0.f, std::min(1.f, t)); return t * t * (3.f - 2.f * t); }
+
+/* What the turned card's back shows as its description. A real description wins over the store's blurb, which wins over the generated
+ * one-liner ("A 1996 action game from ..."), which is shown only when there is nothing else. Whitespace-only counts as empty, so a
+ * blank-looking value never blocks the next source. */
+inline std::string case_back_description(const std::string& real_or_generated, bool generated, const std::string& catalog_blurb) {
+    const auto blank = [](const std::string& s) {
+        for (char c : s) if (c != ' ' && c != '\t' && c != '\n' && c != '\r' && c != '\f' && c != '\v') return false;
+        return true;
+    };
+    if (!generated && !blank(real_or_generated)) return real_or_generated;   // (a) a real description
+    if (!blank(catalog_blurb)) return catalog_blurb;                          // (b) the store's blurb
+    if (generated && !blank(real_or_generated)) return real_or_generated;    // (c) the generated line, when there is no blurb
+    return std::string();                                                    // (d) everything empty
+}
 inline SlotPose slot_pose(float d) {
     SlotPose p;
     const float a = std::fabs(d);

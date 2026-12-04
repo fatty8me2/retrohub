@@ -143,6 +143,23 @@ int main() {
     std::vector<ShuffleCand> recent = {{"x", now - 10, false}, {"y", now - 20, false}};
     CHECK(pick_shuffle(recent, 0, now, 0.4) == 1);   // everything recent: any game but the current one
 
+    // ---- the back description: real text > catalog blurb > generated line > empty (never blank while any source exists) ----
+    {
+        const std::string real = "A real Wikipedia description.";
+        const std::string blurb = "The store's one-line blurb.";
+        const std::string gen = "A 1996 action game from Nintendo.";
+        CHECK(case_back_description(real, false, blurb) == real);        // a real description wins over the blurb
+        CHECK(case_back_description(real, false, "") == real);
+        CHECK(case_back_description("", true, blurb) == blurb);          // the blurb wins over the generated line
+        CHECK(case_back_description(gen, true, "") == gen);              // the generated line is used when there is no blurb
+        CHECK(case_back_description("", true, "") == "");                // nothing anywhere: empty
+        CHECK(case_back_description("", false, "") == "");
+        CHECK(case_back_description("   \t\n ", false, blurb) == blurb); // whitespace-only real text counts as empty: the blurb takes over
+        CHECK(case_back_description("  ", true, "") == "");
+        CHECK(case_back_description("   \t\n ", false, "  ") == "");     // whitespace-only everywhere: empty
+        CHECK(case_back_description(gen, true, "   ") == gen);           // a whitespace-only blurb does not block the generated line
+    }
+
     // ---- subtitle ----
     CHECK(subtitle_text("Nintendo 64", 1999, 4) == "Nintendo 64  -  1999  -  1-4 players");
     CHECK(subtitle_text("GBA", 0, 1) == "GBA  -  1 player" && subtitle_text("PS2", 2004, 0) == "PS2  -  2004" && subtitle_text("DS", 0, 0) == "DS");
