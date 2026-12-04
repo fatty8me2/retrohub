@@ -51,7 +51,7 @@ void start_scan(bool user_requested) {
     A.scan_th = std::thread([folders]() {
         A.scan_result = hub::scan_library(folders, [](int d, int t) { A.scan_done = d; A.scan_total = t; });
         if (!hub::scan_result_applies()) { A.scan_ready = true; return; }   // the app is closing: nothing more to add, nothing saved
-        { auto xb = hubgp::xbox_entries(); A.scan_result.insert(A.scan_result.end(), xb.begin(), xb.end()); }   // Xbox Series pack games (no file the scanner can identify)
+        { auto xb = hubgp::xbox_entries(!g_headless || std::getenv("HUB_SHOT_XBOX_INSTALLS")); A.scan_result.insert(A.scan_result.end(), xb.begin(), xb.end()); }   // Xbox Series pack games (no file the scanner can identify)
         kt_scan_append(&A.scan_result, folders);   // Kanto Together package (zip / folder), if the user has it
         hack_scan_append(&A.scan_result, folders); // ROM hacks / translations whose base game is in the scan (Plan 4 H2)
         {   // library-1: the other copies of each game come last, so the listed (preferred) copy stays first and hubdupes::collapse sees every path

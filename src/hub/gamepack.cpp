@@ -1415,7 +1415,7 @@ static std::vector<std::pair<std::string, std::string>> uninstall_list() {
 }
 #endif
 
-std::vector<hub::GameEntry> xbox_entries() {
+std::vector<hub::GameEntry> xbox_entries(bool include_outside) {
     std::vector<hub::GameEntry> v;
     std::set<std::string> keys;
     std::error_code ec;
@@ -1427,7 +1427,7 @@ std::vector<hub::GameEntry> xbox_entries() {
         keys.insert(v.back().key);
     }
 #if defined(_WIN32)
-    for (const auto& p : uninstall_list()) {   // copies installed outside RetroHub (e.g. the repack run by hand into D:\Games)
+    if (include_outside) for (const auto& p : uninstall_list()) {   // copies installed outside RetroHub (e.g. the repack run by hand into D:\Games)
         hub::GameEntry e = xbox_installed_entry(p.first, p.second);
         if (!e.key.empty() && keys.insert(e.key).second) v.push_back(e);
     }

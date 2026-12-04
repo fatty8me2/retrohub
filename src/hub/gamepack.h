@@ -219,7 +219,7 @@ hub::GameEntry xbox_installed_entry(const std::string& display_name, const std::
 /* True for an entry whose path is the launcher itself (a copy installed outside RetroHub), not a pack installer / marker. */
 bool xbox_path_is_launcher(const hub::GameEntry& e);
 /* Every installed (gamepack.done) Xbox pack game under pack_root(), plus known Xbox games installed elsewhere (Windows uninstall list). */
-std::vector<hub::GameEntry> xbox_entries();
+std::vector<hub::GameEntry> xbox_entries(bool include_outside = true);   // include_outside=false: RetroHub's own pack installs only (test / screenshot runs)
 /* True for the sentinel the entry path points at (<pack_root>\xbox\<title>\...): the game folder it sits in, else "". */
 std::string xbox_game_dir_of(const hub::GameEntry& e);
 

@@ -77,6 +77,7 @@ bool xbox_can_press(const hub::GameEntry& e) {
 }
 
 void xbox_play(const hub::GameEntry& e) {
+    if (g_headless) { set_notice("Screenshot run: " + e.title + " is not started.", 6.0); return; }   // test / screenshot runs never start a real installer or game
     const std::string dir = hubgp::xbox_game_dir_of(e);
     if (dir.empty()) { set_notice("This game's files are missing. Reinstall it from the library.", 10.0); return; }
     if (installer_open(dir)) { set_notice("The installer is already open.", 6.0); return; }
