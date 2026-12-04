@@ -3478,6 +3478,7 @@ std::vector<GameEntry> scan_library(const std::vector<std::string>& folders,
     }
 
     /* Persist: new records, plus old ones outside the scanned folders. */
+    bool dropped = false;   // an old cache row went away: what is on disk is no longer right
     {
         std::vector<std::pair<std::string, const CacheRec*>> recs;
         std::set<std::string> have;
@@ -3491,10 +3492,12 @@ std::vector<GameEntry> scan_library(const std::vector<std::string>& folders,
             bool under = false;
             for (const auto& pre : prefixes)
                 if (kv.first.compare(0, pre.size(), pre) == 0) { under = true; break; }
-            if (under) continue;  // file vanished from a scanned folder
+            if (under) { dropped = true; continue; }  // file vanished from a scanned folder
             recs.emplace_back(kv.second.ok ? kv.second.e.path : kv.first, &kv.second);
         }
-        cache_save(recs);
+        // a warm scan that changed nothing does not rewrite the cache (2.6 MB for 3000 games):
+        // everything was reused as is, nothing was dropped, and no row collapsed or appeared
+        if (!work.empty() || dropped || recs.size() != cache.size()) cache_save(recs);
     }
 
     {

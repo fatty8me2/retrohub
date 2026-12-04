@@ -164,6 +164,16 @@ int main() {
     r = sync_folder(cl, false);
     CHECK(r.ok && r.pushed == 0 && r.pulled == 0 && r.conflicts == 0);
 
+    {   // atomic writes leave no temp file behind in any vault or the shared sync folder
+        bool any_tmp = false;
+        for (fs::path root : {A, B, cloud})
+            for (auto& e : fs::recursive_directory_iterator(tu::longpath(root))) {
+                std::wstring n = tu::wstr(e.path().filename());
+                if (e.is_regular_file() && n.size() > 7 && n.compare(n.size() - 7, 7, L".hubtmp") == 0) any_tmp = true;
+            }
+        CHECK(!any_tmp);
+    }
+
     printf("[5] simultaneous edits -> one conflict copy, newer wins (B newer)\n");
     useA();
     write_file(A / "n64/mp1/battery/mp1.eep", "A-edit", 30);
@@ -576,6 +586,50 @@ int main() {
         if (denied) system(reset.c_str());
         s = sync_folder(sf.u8string(), false);                                   // writable again: backup made, same winner as before
         CHECK(s.ok && s.pulled == 1 && count_conflicts(V) == 1 && count_conflicts(sf) == 1 && read_file(V / "n64/g/battery/x.sav") == "old-restored");
+    }
+
+    printf("[16b] a much smaller (possibly truncated) incoming file is backed up before it replaces the vault save\n");
+    {
+        fs::path V = base / "s5bV", sf = base / "s5bsync";
+        set_vault_dir(V.u8string());
+        auto conflicts_of = [&](const fs::path& root, const std::wstring& what) {
+            int n = 0;
+            for (auto& kv : tree(root)) if (kv.first.rfind(L"_conflicts/", 0) == 0 && kv.first.find(what) != std::wstring::npos) n++;
+            return n;
+        };
+        /* shrink > 50%: backup created on both sides, the vault still updated */
+        write_file(V / "n64/g/battery/x.sav", std::string(1000, 'x'), 100);
+        write_file(V / "n64/g/battery/half.sav", std::string(1000, 'h'), 100);
+        write_file(V / "n64/g/battery/grow.sav", std::string(1000, 'g'), 100);
+        SyncReport s = sync_folder(sf.u8string(), false);
+        CHECK(s.ok && s.pushed == 3 && s.conflicts == 0);
+        write_file(sf / "n64/g/battery/x.sav", std::string(400, 'x'), 10);    // 40% of 1000: newer, but truncated -> backup of the vault copy
+        write_file(sf / "n64/g/battery/half.sav", std::string(500, 'h'), 10); // exactly 50%: NOT under the ratio -> no extra backup
+        write_file(sf / "n64/g/battery/grow.sav", std::string(1500, 'g'), 10);// grew: no backup
+        s = sync_folder(sf.u8string(), false);
+        dump(s);
+        CHECK(s.ok);
+        CHECK(read_file(V / "n64/g/battery/x.sav") == std::string(400, 'x'));   // replaced as before (same winner)
+        CHECK(read_file(V / "n64/g/battery/half.sav") == std::string(500, 'h'));
+        CHECK(read_file(V / "n64/g/battery/grow.sav") == std::string(1500, 'g'));
+        CHECK(conflicts_of(V, L"x.sav") == 1 && conflicts_of(sf, L"x.sav") == 1);
+        CHECK(conflict_content(V) == std::string(1000, 'x'));                    // the vault copy is what was kept
+        CHECK(conflicts_of(V, L"half.sav") == 0 && conflicts_of(sf, L"half.sav") == 0);
+        CHECK(conflicts_of(V, L"grow.sav") == 0 && conflicts_of(sf, L"grow.sav") == 0);
+        { bool said = false; for (auto& l : s.log) if (l.find("backup") != std::string::npos && l.find("x.sav") != std::string::npos) said = true; CHECK(said); }
+        s = sync_folder(sf.u8string(), false);
+        CHECK(s.ok && s.pushed == 0 && s.pulled == 0 && s.conflicts == 0);       // settles, no extra copies pile up
+        /* the other direction: a truncated PUSH of a vault file over a healthy sync-folder copy is backed up too */
+        write_file(V / "n64/g/battery/push.sav", std::string(900, 'p'), 100);
+        s = sync_folder(sf.u8string(), false);
+        CHECK(s.ok && s.pushed == 1 && s.conflicts == 0);
+        write_file(V / "n64/g/battery/push.sav", std::string(300, 'p'), 10);     // newer but only 33% of the sync folder's copy
+        s = sync_folder(sf.u8string(), false);
+        dump(s);
+        CHECK(s.ok && s.conflicts == 1);
+        CHECK(read_file(sf / "n64/g/battery/push.sav") == std::string(300, 'p'));
+        CHECK(conflicts_of(V, L"push.sav") == 1 && conflicts_of(sf, L"push.sav") == 1);
+        CHECK(conflict_content(V) == std::string(900, 'p'));                     // the healthy sync-folder copy is what was kept
     }
 
     printf("[17] export: an unreadable game folder is named and every other game is still in the zip; an unreadable system folder fails it\n");

@@ -970,7 +970,7 @@ void add_folders_card() {
     ImGui::PushFont(ui::F.bold);
     ImGui::TextUnformatted("Add your game folders");
     ImGui::PopFont();
-    text_wrapped_disabled("Only the bundled game is here. Point RetroHub at the folder(s) with your N64, GBA, GB, DS, 3DS and Wii U games and they all show up.");
+    text_wrapped_disabled("Only the bundled game is here. Point RetroHub at the folder(s) with your games (NES, SNES, N64, Game Boy, GBA, DS, 3DS, GameCube, Wii, Wii U, PS1, PS2, PSP, Switch) and they all show up.");
     if (!scan_last_line().empty()) text_wrapped_disabled(scan_last_line());
     ImGui::Dummy(ImVec2(0, sp(0.5f)));
     add_rom_folder(button("Add ROM folder", ImVec2(0, 0), true, true, ui::Icon::Folder));

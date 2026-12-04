@@ -4,6 +4,9 @@
 
 #include <cstring>
 
+constexpr size_t kMaxWsMessage = 32u << 20;   // 32 MB: far above any real lobby/friends message; a bigger one is a broken or hostile server
+constexpr size_t kMaxQueued = 8192;
+
 #if RH_WIN
 #include "winutil.h"
 #include <windows.h>
@@ -175,14 +178,18 @@ void WsClient::run(std::string url)
             }
             break;
         }
+        if (message.size() + read > kMaxWsMessage) {   // reassembling it would grow memory without limit
+            if (!stop_) fail("server sent an oversized message");
+            break;
+        }
         message.insert(message.end(), buffer, buffer + read);
         if (type == WINHTTP_WEB_SOCKET_UTF8_FRAGMENT_BUFFER_TYPE || type == WINHTTP_WEB_SOCKET_BINARY_FRAGMENT_BUFFER_TYPE)
             continue;
         {
             std::lock_guard<std::mutex> l(mu_);
-            if (type == WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE)
-                text_.emplace_back(message.begin(), message.end());
-            else if (bin_.size() < 8192)
+            if (type == WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE) {
+                if (text_.size() < kMaxQueued) text_.emplace_back(message.begin(), message.end());   // drop if the reader is stuck
+            } else if (bin_.size() < kMaxQueued)
                 bin_.push_back(message);
         }
         if (void* e = wake_.load()) SetEvent((HANDLE)e);
@@ -395,11 +402,15 @@ void WsClient::run(std::string url)
             break;
         }
         if (stop_) continue;
+        if (m.data.size() > kMaxWsMessage) {   // complete message past the cap: the server is broken or hostile
+            fail("server sent an oversized message");
+            break;
+        }
         {
             std::lock_guard<std::mutex> l(mu_);
-            if (m.kind == plat::ws::Kind::Text)
-                text_.push_back(std::move(m.data));
-            else if (bin_.size() < 8192)
+            if (m.kind == plat::ws::Kind::Text) {
+                if (text_.size() < kMaxQueued) text_.push_back(std::move(m.data));   // drop if the reader is stuck
+            } else if (bin_.size() < kMaxQueued)
                 bin_.emplace_back(m.data.begin(), m.data.end());
         }
         if (void* w = wake_.load()) static_cast<plat::Waker*>(w)->signal();

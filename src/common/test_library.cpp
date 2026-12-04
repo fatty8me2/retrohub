@@ -597,6 +597,30 @@ static void test_parallel_zip_scan(const fs::path& dir) {
     fs::remove_all(root, ec);
 }
 
+/* A warm scan that changed nothing must not rewrite library_cache.json (it is 2.6 MB for 3000 games). */
+static void test_scan_cache_not_rewritten(const fs::path& dir) {
+    const fs::path lib = dir / "cachekeep";
+    CHECK(write_file(lib / "emerald.gba", make_gba("POKEMON EMER", "BPEE", 77)));
+    CHECK(write_file(lib / "tetris.gb", make_gb("TETRIS", 0, 0x1234, 78)));
+    library_set_data_dir((dir / "userdata_ck").u8string());
+    CHECK(scan_library({lib.u8string()}, nullptr).size() == 2);
+    const fs::path cf = dir / "userdata_ck" / "library_cache.json";
+    CHECK(fs::exists(cf));
+    // move the write time back so "not rewritten" is detectable past filesystem timestamp granularity
+    auto t0 = fs::last_write_time(cf) - std::chrono::seconds(10);
+    fs::last_write_time(cf, t0);
+    CHECK(fs::last_write_time(cf) == t0);
+    CHECK(scan_library({lib.u8string()}, nullptr).size() == 2);   // warm: every row reused
+    CHECK(fs::last_write_time(cf) == t0);                          // the cache file was left alone
+    // a new game changes the cache: it is rewritten and listed
+    CHECK(write_file(lib / "zelda.gbc", make_gb("ZELDA DX", 0x80, 0xABCD, 79)));
+    CHECK(scan_library({lib.u8string()}, nullptr).size() == 3);
+    CHECK(fs::last_write_time(cf) != t0);
+    library_set_data_dir((dir / "userdata_ck").u8string());   // reload from disk: the new game is in the cache
+    CHECK(scan_library({lib.u8string()}, nullptr).size() == 3);
+    library_set_data_dir("");
+}
+
 /* Plan 4 library fixes: library-1 (every copy reaches the UI), library-2 (local-only removal), library-3 (an offline folder keeps its games). */
 static void p4_library_tests(const fs::path& dir) {
     fs::path base = dir / "p4lib";
@@ -717,6 +741,7 @@ int main(int argc, char** argv) {
     test_identify(dir);
     test_long_zip(dir);
     test_parallel_zip_scan(dir);
+    test_scan_cache_not_rewritten(dir);
     test_scan_cache_state(dir);
     library_set_data_dir("");
     fs::remove_all(dir, ec);

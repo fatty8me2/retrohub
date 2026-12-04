@@ -53,12 +53,13 @@ Other top-level entries: `.sync\` (manifests, never synced), `_conflicts\` (sync
 - Conflict: newer mtime wins (tie: higher hash, so both PCs agree). The loser is first copied to
   `_conflicts/<rel>.<device>.<yyyymmdd-hhmmss>` on **both** sides, then overwritten. `meta.json` conflicts
   just take the newer one with no conflict copy. A conflict also counts as one push or pull.
-- **Older or empty incoming file (extra backup, same winner).** When only one side changed, it still wins on its hash alone.
-  But if the file about to be overwritten is newer by mtime than the incoming one by more than 2 s (FAT granularity: a cloud
-  client restored an old version, a stale USB stick) or the incoming file is empty while the existing one is not (half-written),
-  the file being overwritten is first copied to `_conflicts/` on both sides (same naming as a conflict; logged as `backup ...`
-  and counted in `conflicts`). A normal newer incoming save gets no extra copy. `meta.json` is exempt. If the copy cannot be
-  made, the file is left untouched.
+- **Older, empty or much smaller incoming file (extra backup, same winner).** When only one side changed, it still wins on its
+  hash alone. But if the file about to be overwritten is newer by mtime than the incoming one by more than 2 s (FAT granularity:
+  a cloud client restored an old version, a stale USB stick), the incoming file is empty while the existing one is not
+  (half-written), or the incoming file is under 50% of the size of the file it replaces (a half-synced / truncated cloud copy,
+  `kTruncatedShrinkRatio` in `savestore.cpp`), the file being overwritten is first copied to `_conflicts/` on both sides
+  (same naming as a conflict; logged as `backup ...` and counted in `conflicts`). A normal newer incoming save (equal or
+  larger) gets no extra copy. `meta.json` is exempt. If the copy cannot be made, the file is left untouched.
 - **Incomplete scans refuse to sync, as narrowly as the layout allows.** Both trees are listed completely before anything is copied. Only
   "folder gone / empty" (`ERROR_NO_MORE_FILES`, `ERROR_FILE_NOT_FOUND`, `ERROR_PATH_NOT_FOUND`) counts as normal. Any other listing
   error (antivirus, sync-client lock, access denied) inside a game's tree (`<system>/<game>/...`; a "system" is any name in the canonical

@@ -177,6 +177,15 @@ ws device_file_tag() {
     return d;
 }
 
+/* Temp file for an atomic write. The sync folder is shared by several PCs, so the name carries this
+ * device's tag: two PCs writing one shared file never share a temp file. Still ends in ".hubtmp"
+ * (the folder scans in this file, cloud.cpp, history.cpp and cloud_engine.cpp skip by that suffix). */
+static ws tmp_name_for(const ws& dst) {
+    ws tag = device_file_tag();
+    if (tag.empty()) return dst + L".hubtmp";   // never share a temp file if the tag is unusable
+    return dst + L"." + tag + L".hubtmp";
+}
+
 ws timestamp_tag() {
     wchar_t b[40];
 #if RH_WIN
@@ -310,7 +319,7 @@ bool commit_tmp(const ws& tmp, const ws& dst) {
 
 bool write_atomic(const ws& dst, const void* data, size_t n, uint64_t ft /*0 = now*/) {
     if (!mkdirs_for_file(dst)) return false;
-    ws tmp = dst + L".hubtmp";
+    ws tmp = tmp_name_for(dst);
     HANDLE h = CreateFileW(lp(tmp).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (h == INVALID_HANDLE_VALUE) return false;
     const uint8_t* p = (const uint8_t*)data;
@@ -329,7 +338,7 @@ bool write_atomic(const ws& dst, const void* data, size_t n, uint64_t ft /*0 = n
 
 bool copy_atomic(const ws& src, const ws& dst, uint64_t ft) {
     if (!mkdirs_for_file(dst)) return false;
-    ws tmp = dst + L".hubtmp";
+    ws tmp = tmp_name_for(dst);
     SetFileAttributesW(lp(tmp).c_str(), FILE_ATTRIBUTE_NORMAL);
     if (!CopyFileW(lp(src).c_str(), lp(tmp).c_str(), FALSE)) return false;
     SetFileAttributesW(lp(tmp).c_str(), FILE_ATTRIBUTE_NORMAL);
@@ -394,7 +403,7 @@ bool commit_tmp(const ws& tmp, const ws& dst) {
 
 bool write_atomic(const ws& dst, const void* data, size_t n, uint64_t ft /*0 = now*/) {
     if (!mkdirs_for_file(dst)) return false;
-    ws tmp = dst + L".hubtmp";
+    ws tmp = tmp_name_for(dst);
     FILE* f = std::fopen(nat(tmp).c_str(), "wb");
     if (!f) return false;
     bool ok = n == 0 || std::fwrite(data, 1, n, f) == n;
@@ -406,7 +415,7 @@ bool write_atomic(const ws& dst, const void* data, size_t n, uint64_t ft /*0 = n
 
 bool copy_atomic(const ws& src, const ws& dst, uint64_t ft) {
     if (!mkdirs_for_file(dst)) return false;
-    ws tmp = dst + L".hubtmp";
+    ws tmp = tmp_name_for(dst);
     std::error_code ec;
     std::filesystem::copy_file(std::filesystem::path(nat(src)), std::filesystem::path(nat(tmp)), std::filesystem::copy_options::overwrite_existing, ec);
     if (ec) return false;
@@ -600,7 +609,7 @@ bool walk(const ws& root, const ws& rel, bool states, FMap& out, std::vector<str
             e.size = (uint64_t)st.st_size;
             e.mtime = ft_from_stat(st);
             e.attrs = 0;
-            out[lower(crel)] = e;
+            if (!out.emplace(lower(crel), e).second) log.push_back("skip case-duplicate " + U(crel));   // case-sensitive volume: Save.sav and save.sav share one key; say so instead of dropping one silently
         }
     }
     closedir(h);
@@ -675,6 +684,9 @@ ws vault_w() {
 }
 
 bool is_meta(const ws& rel) { return comp_count(rel) == 3 && lower(comp_at(rel, 2)) == L"meta.json"; }
+
+/* An incoming file smaller than this fraction of the file it replaces looks truncated (a half-synced cloud copy); the replaced one is backed up first. */
+constexpr double kTruncatedShrinkRatio = 0.5;
 
 /* Pick a _conflicts name that is free in all given roots. */
 ws conflict_rel(const ws& rel, const std::vector<ws>& roots) {
@@ -905,10 +917,12 @@ SyncReport sync_folder(const std::string& sync_root_utf8, bool include_states) {
         const ws& lbase = local_wins ? root : vault;
 
         /* One side changed: it wins on its hash alone, as always. But when the file about to be overwritten is clearly NEWER than the
-         * incoming one (2 s = FAT granularity; an old version restored by a cloud client, a stale USB stick) or the incoming one is
-         * empty while the existing one is not (a half-written file), the overwritten copy is kept in _conflicts first. */
+         * incoming one (2 s = FAT granularity; an old version restored by a cloud client, a stale USB stick), the incoming one is
+         * empty while the existing one is not, or the incoming one is under kTruncatedShrinkRatio of the size of the file it replaces
+         * (a half-synced / truncated cloud copy), the overwritten copy is kept in _conflicts first. */
         const uint64_t kTwoSec = 20000000ULL;
-        bool suspicious = !conflict && ((lose.mtime > win.mtime && lose.mtime - win.mtime > kTwoSec) || (win.size == 0 && lose.size != 0));
+        bool suspicious = !conflict && ((lose.mtime > win.mtime && lose.mtime - win.mtime > kTwoSec) || (win.size == 0 && lose.size != 0) ||
+                                         (lose.size > 0 && (double)win.size < kTruncatedShrinkRatio * (double)lose.size));
         if ((conflict || suspicious) && !is_meta(el.rel)) {
             ws cr = conflict_rel(el.rel, {vault, root});
             uint64_t lm = lose.mtime;
@@ -926,7 +940,7 @@ SyncReport sync_folder(const std::string& sync_root_utf8, bool include_states) {
                                   " is newer and wins; other version kept as " + U(cr));
             else
                 rep.log.push_back("backup " + lrel(el) + ": the " + (local_wins ? "vault" : "sync folder") +
-                                  " copy changed but is older or empty compared to the one it replaces; the replaced version kept as " + U(cr));
+                                  " copy changed but is older, empty or much smaller (possibly truncated) compared to the one it replaces; the replaced version kept as " + U(cr));
         }
         if (copy_atomic(wbase + L"/" + win.rel, lbase + L"/" + win.rel, win.mtime)) {
             if (local_wins) { rep.pushed++; rep.log.push_back("push " + lrel(el)); }
@@ -959,7 +973,7 @@ bool export_zip(const std::string& zip_path, bool include_states, std::string* e
 
     ws dst = W(zip_path);
     if (!mkdirs_for_file(dst)) return fail("cannot create folder for " + zip_path);
-    ws tmp = dst + L".hubtmp";
+    ws tmp = tmp_name_for(dst);
     FILE* f = fopen_ws(tmp, true);
     if (!f) return fail("cannot create " + zip_path);
 

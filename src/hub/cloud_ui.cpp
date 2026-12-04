@@ -205,9 +205,9 @@ void account_panel() {
         refresh_cache(true);
     }
     ImGui::SameLine();
-    ImGui::TextDisabled("Advanced: saves stay on this PC only while paused");
+    text_wrapped_disabled("Advanced: saves stay on this PC only while paused");
     if (on && ImGui::Checkbox("Back up screenshots", &A.st.backup_shots)) { hs::set_backup_screenshots(A.st.backup_shots); mark_dirty(); }
-    if (on) { ImGui::SameLine(); ImGui::TextDisabled("They share the space used by save states"); }
+    if (on) { ImGui::SameLine(); text_wrapped_disabled("They share the space used by save states"); }
     {
         bool st = A.st.cloud_states;
         if (ImGui::Checkbox("Back up save states to the cloud", &st)) {
@@ -216,7 +216,7 @@ void account_panel() {
             mark_dirty();
         }
         ImGui::SameLine();
-        ImGui::TextDisabled("Resume points follow you between PCs. Uses the shared 50 MB space; turn off to keep states on this PC.");
+        text_wrapped_disabled("Resume points follow you between PCs. Uses the shared 50 MB space; turn off to keep states on this PC.");
     }
     end_panel();
 }

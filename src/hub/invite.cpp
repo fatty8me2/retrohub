@@ -87,6 +87,21 @@ bool starts_with_ci(const std::wstring& s, const wchar_t* prefix) {
     return true;
 }
 
+/* A retrohub:// URL handed over as its own argv entry, or the value of an explicit "--url <value>". The Windows URL handler runs
+ * "exe" "%1"; a browser that fails to escape a quote in %1 can smuggle extra --play/--join/--invite flags in next to it, so the
+ * flag scanners drop every flag form whenever a URL argument is present and honour only the URL forms. Outer quotes or <> are
+ * trimmed (as invite_parse_url accepts); "--url" itself is a URL argument even when its value is empty (flags then stay off). */
+bool argv_has_retrohub_url(LPWSTR* argv, int argc) {
+    for (int i = 1; i < argc; ++i) {
+        std::wstring a = argv[i];
+        while (!a.empty() && (a.front() == L'"' || a.front() == L'\'' || a.front() == L'<')) a.erase(a.begin());
+        while (!a.empty() && (a.back() == L'"' || a.back() == L'\'' || a.back() == L'>')) a.pop_back();
+        if (starts_with_ci(a, L"retrohub:")) return true;
+        if (_wcsicmp(a.c_str(), L"--url") == 0) return true;
+    }
+    return false;
+}
+
 }  // namespace
 
 static std::wstring invite_normalize_code_keep_case(const std::wstring& raw) {
@@ -105,6 +120,10 @@ bool invite_is_valid_code(const std::wstring& code) {
     }
     return true;
 }
+
+// Whether a join started before the player could have wanted it (see invite.h). Pure: no window, no state.
+bool join_needs_confirm(JoinOrigin origin) { return origin == JoinOrigin::Link; }
+std::string join_confirm_text(const std::wstring& code) { return "Join " + winutil::to_utf8(code) + "? Click to confirm"; }
 
 std::wstring invite_normalize_code(const std::wstring& raw) {
     size_t b = 0, e = raw.size();
@@ -198,12 +217,13 @@ bool invite_parse_command_line(const std::wstring& cmdline, std::wstring* code) 
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(cmdline.c_str(), &argc);
     if (!argv) return false;
+    const bool has_url = argv_has_retrohub_url(argv, argc);   // a URL argument disables the --join flag form (injection guard)
     bool found = false;
     std::wstring result;
     for (int i = 0; i < argc && !found; ++i) {
         std::wstring a = argv[i];
         if (invite_parse_url(a, &result)) { found = true; break; }
-        if (_wcsicmp(a.c_str(), L"--join") == 0 && i + 1 < argc) {
+        if (!has_url && _wcsicmp(a.c_str(), L"--join") == 0 && i + 1 < argc) {
             std::wstring c = invite_normalize_code(argv[i + 1]);
             if (invite_is_valid_code(c)) { result = c; found = true; }
         }
@@ -584,8 +604,9 @@ bool InviteServer::start(const std::wstring& pipe_name) {
     if (fd < 0) return false;
     ::fcntl(fd, F_SETFD, FD_CLOEXEC);
     ::unlink(path.c_str());   // we hold the single-instance lock, so a socket file here is stale
-    if (::bind(fd, (sockaddr*)&addr, sizeof addr) != 0 || ::listen(fd, 8) != 0) { ::close(fd); return false; }
-    ::chmod(path.c_str(), 0600);   // only the current user may talk to it
+    if (::bind(fd, (sockaddr*)&addr, sizeof addr) != 0) { ::close(fd); return false; }
+    ::chmod(path.c_str(), 0600);   // only the current user may talk to it; set before listen(), so nobody else can connect in between
+    if (::listen(fd, 8) != 0) { ::close(fd); ::unlink(path.c_str()); return false; }
     int p[2];
     if (::pipe(p) != 0) { ::close(fd); ::unlink(path.c_str()); return false; }
     ::fcntl(p[0], F_SETFD, FD_CLOEXEC);
@@ -647,9 +668,10 @@ bool invite_parse_play(const std::wstring& cmdline, std::wstring* key) {
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(cmdline.c_str(), &argc);
     if (!argv) return false;
+    const bool has_url = argv_has_retrohub_url(argv, argc);   // a URL argument disables the --play flag form (injection guard)
     bool found = false;
     for (int i = 0; i < argc && !found; ++i) {
-        if (_wcsicmp(argv[i], L"--play") == 0 && i + 1 < argc && invite_is_valid_game_key(argv[i + 1])) {
+        if (!has_url && _wcsicmp(argv[i], L"--play") == 0 && i + 1 < argc && invite_is_valid_game_key(argv[i + 1])) {
             if (key) *key = argv[i + 1];
             found = true;
         }
@@ -790,11 +812,12 @@ bool invite_parse_account_command_line(const std::wstring& cmdline, std::wstring
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(cmdline.c_str(), &argc);
     if (!argv) return false;
+    const bool has_url = argv_has_retrohub_url(argv, argc);   // a URL argument disables the --invite flag form (injection guard)
     bool found = false;
     std::wstring result;
     for (int i = 0; i < argc && !found; ++i) {
         if (invite_parse_account_url(argv[i], &result)) found = true;
-        else if (_wcsicmp(argv[i], L"--invite") == 0 && i + 1 < argc && hubnet::invite_valid(winutil::to_utf8(argv[i + 1]))) {
+        else if (!has_url && _wcsicmp(argv[i], L"--invite") == 0 && i + 1 < argc && hubnet::invite_valid(winutil::to_utf8(argv[i + 1]))) {
             result = winutil::to_wide(hubnet::invite_format(winutil::to_utf8(argv[i + 1])));
             found = true;
         }

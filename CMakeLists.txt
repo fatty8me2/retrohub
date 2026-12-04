@@ -335,8 +335,11 @@ add_test(NAME hub_ext_media_logic_test COMMAND hub_ext_media_logic_test)   # was
 add_test(NAME hub_save_jobs_logic_test COMMAND hub_save_jobs_logic_test)   # sync / import result wording
 # Headless end-to-end quick menu run: RetroHub.exe on SDL's dummy video driver, input only from an SDL virtual game controller (real pads are
 # never opened), 13 scenarios incl. the phantom press from quickmenu.log (src/hub/qm_e2e.cpp). No window, no audio.
-add_test(NAME hub_qm_e2e COMMAND powershell -NoProfile -ExecutionPolicy Bypass -File ${CMAKE_SOURCE_DIR}/qa/qm_e2e.ps1 -Exe $<TARGET_FILE:RetroHub>)
+find_program(RETROHUB_POWERSHELL NAMES powershell pwsh)   # shared guard for PowerShell-based tests
+if(RETROHUB_POWERSHELL)   # no PowerShell on macOS/Linux: don't register the test (ctest would report "Unable to find executable")
+add_test(NAME hub_qm_e2e COMMAND ${RETROHUB_POWERSHELL} -NoProfile -ExecutionPolicy Bypass -File ${CMAKE_SOURCE_DIR}/qa/qm_e2e.ps1 -Exe $<TARGET_FILE:RetroHub>)
 set_tests_properties(hub_qm_e2e PROPERTIES TIMEOUT 900 LABELS gui RUN_SERIAL TRUE)   # gui: needs a desktop session; CI skips these (-LE "online|gui")
+endif()
 add_test(NAME hub_launchset_test COMMAND hub_launchset_test)
 add_test(NAME hub_launch_logic_test COMMAND hub_launch_logic_test)   # fw2-ci: runner/core choice, title + save-stem quoting, resume rules, launch guard (pure)
 add_test(NAME hub_dolphin_speed_test COMMAND hub_dolphin_speed_test)   # DSU speed pad: ini text, press sequencing, title parsing, loopback (offline)
