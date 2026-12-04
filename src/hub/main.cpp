@@ -457,6 +457,7 @@ static int hub_main() {
     ImGui_ImplSDLRenderer2_Init(ren);
     ImGui_ImplSDL2_SetGamepadMode(ImGui_ImplSDL2_GamepadMode_AutoAll);   // any connected pad drives the UI, hot-plug included
     hubart::init(ren, hub::data_dir() + "art" + kSepS);
+    hubart::set_fallback_url_provider([](const hub::GameEntry& e) { return gameinfo_image_url(e); });   // last-resort cover / backdrop: the game's Wikipedia lead image (Xbox, new Switch games)
     lib_fake_art_init(ren);
     qm_init(ren);
     hublog::info("startup: UI ready (+%llu ms)", hublog::since_start_ms());
