@@ -131,6 +131,13 @@ bool http_request(const wchar_t* method, const std::string& url, const std::stri
     HINTERNET ses = WinHttpOpen(widen(user_agent()).c_str(), WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!ses) return false;
     WinHttpSetTimeouts(ses, 5000, 5000, 8000, 15000);
+#ifdef WINHTTP_OPTION_DECOMPRESSION
+    {   /* gzip / deflate: a game article's wikitext (the review table, gameinfo::url_wikitext) is 100-200 KB raw, about a quarter of
+         * that compressed. WinHTTP adds Accept-Encoding and inflates; an older Windows without it just ignores the option. */
+        DWORD dec = WINHTTP_DECOMPRESSION_FLAG_ALL;
+        WinHttpSetOption(ses, WINHTTP_OPTION_DECOMPRESSION, &dec, sizeof dec);
+    }
+#endif
     bool ok = false;
     HINTERNET con = WinHttpConnect(ses, host, uc.nPort, 0);
     HINTERNET req = con ? WinHttpOpenRequest(con, method, full.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,

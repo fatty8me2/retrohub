@@ -52,6 +52,7 @@ struct JobData {
 };
 using JobQueue = gameinfo::PrefetchQueue<JobData>;
 struct Result { std::string name; gameinfo::ResolveResult r; Online on; };
+struct ImgRead { std::string name; Query q; };   // gameinfo_image_url: read this game's cached record off the UI thread
 
 struct Worker {
     std::mutex mu;
@@ -59,6 +60,8 @@ struct Worker {
     JobQueue jobs;                  // urgent first, deduplicated, handled names remembered (prefetch is called every frame)
     std::vector<std::pair<std::string, JobData>> tdb_wait;   // finished without a description because a GameTDB database was still downloading
     std::deque<Result> results;
+    std::deque<ImgRead> img_reads;  // disk reads only: served before any lookup, online or not
+    std::map<std::string, std::string> images;   // cache name -> lead image URL ("" = none), from those reads and from every lookup that landed
     bool started = false;
     std::string cache_dir;
     std::chrono::steady_clock::time_point pause_until{};   // background trickle waits here after a network failure
@@ -108,25 +111,46 @@ std::optional<gametdb::Rec> tdb_find(const Query& q, bool dl) {
     return gametdb::find_record(*idx, q.system, q.serial, gameinfo::title_variants(q));
 }
 
+/* gameinfo_image_url's disk read. The record's image (even a stale record's: a picture does not go out of date) is remembered for the UI;
+ * a missing or stale record gets the lookup the details window would have queued, so the picture turns up while the player looks. */
+void read_image(const ImgRead& r, const std::string& cdir) {
+    std::string txt;
+    Online cached;
+    const bool have = winutil::read_file(cdir + r.name, &txt) && gameinfo::cache_from_json(txt, &cached);
+    const bool look_up = (!have || gameinfo::cache_stale(cached, now_s())) && network_allowed();
+    Worker* w = W();
+    std::lock_guard<std::mutex> l(w->mu);
+    if (have && w->images.emplace(r.name, cached.image_url).second && !cached.image_url.empty()) g_generation.fetch_add(1);   // emplace: a lookup that landed meanwhile wins
+    if (look_up) w->jobs.add(r.name, JobData{r.q, false}, true);   // no GameTDB download for a picture (that is the details window's call)
+}
+
 void worker_main() {
     Worker* w = W();
     for (;;) {
         JobQueue::Entry j;
+        std::optional<ImgRead> img;
         std::string cdir;   // w->cache_dir, copied under the lock (the UI thread assigns it)
         {
             std::unique_lock<std::mutex> l(w->mu);
-            for (;;) {   // urgent jobs sit in front; a background job only runs while bg_allowed()
+            for (;;) {   // image reads first (disk only, any network state); urgent jobs sit in front; a background job only runs while bg_allowed()
+                if (!w->img_reads.empty()) break;
                 if (!w->jobs.empty() && (w->jobs.front_urgent() || bg_allowed(w))) break;
                 w->cv.wait_for(l, std::chrono::seconds(1));
             }
-            j = w->jobs.pop();
+            if (!w->img_reads.empty()) { img = std::move(w->img_reads.front()); w->img_reads.pop_front(); }
+            else j = w->jobs.pop();
             cdir = w->cache_dir;
         }
+        if (img) { read_image(*img, cdir); continue; }
         Online on;
         std::string txt;
         Online cached;
         bool fresh = winutil::read_file(cdir + j.name, &txt) && gameinfo::cache_from_json(txt, &cached) && !gameinfo::cache_stale(cached, now_s());
-        if (fresh) continue;   // already on disk and recent: nothing to do
+        if (fresh) {   // already on disk and recent: nothing to look up; its picture is known now though
+            std::lock_guard<std::mutex> l(w->mu);
+            w->images[j.name] = cached.image_url;
+            continue;
+        }
         gameinfo::Fetcher f = [](const std::string& u, std::string* b, int* s) { return gameinfo_net::fetch(u, b, s); };
         t_tdb_pending = false;
         const bool dl = j.payload.dl;
@@ -149,6 +173,7 @@ void worker_main() {
             w->jobs.forget(j.name);   // the details window asks again after its own back-off
         }
         std::lock_guard<std::mutex> l(w->mu);
+        if (r != gameinfo::ResolveResult::NetworkError) w->images[j.name] = on.image_url;   // offline: an older picture stays
         if (waiting_db) w->tdb_wait.emplace_back(j.name, j.payload);
         if (j.urgent) w->results.push_back({j.name, r, on});   // only requested-by-the-UI jobs have a slot waiting; background results are on disk and nothing else
     }
@@ -226,12 +251,8 @@ Slot& slot_for(const Query& q, const std::string& name) {
 }
 
 ImU32 score_color(const std::string& label, const std::string& value) {
-    double num = std::atof(value.c_str()), den = 100;
-    auto sl = value.find('/');
-    if (sl != std::string::npos) den = std::atof(value.c_str() + sl + 1);
-    else if (label == "Edge") den = 10;
-    else if (label == "Famitsu") den = 40;
-    double f = den > 0 ? num / den : 0;
+    const double f = gameinfo::score_fraction(label, value);   // "9.5/10", "96%", "A-", Famitsu's bare "36" ...
+    if (f < 0) return ui::PANEL3;   // not a score ("Essential", a verdict): neutral, never "bad" red
     if (f >= 0.75) return IM_COL32(36, 128, 82, 255);
     if (f >= 0.5) return IM_COL32(160, 120, 30, 255);
     return IM_COL32(160, 60, 60, 255);
@@ -488,6 +509,37 @@ uint64_t gameinfo_generation() {
     bg_maybe_start();
     if (ImGui::GetCurrentContext()) drain_results();   // never lets finished-job results pile up when no card draws a description
     return g_generation.load();
+}
+
+/* UI thread only (g_slots and the static set below are unlocked). The worker's map is asked first: it holds the newest answer (a lookup
+ * that just landed, background ones included, which never reach g_slots); a details-window slot covers games resolved before the first
+ * call. Anything else is one queued disk read per game per session; it never opens a file here, so a hero that asks every frame costs a
+ * map lookup. */
+std::string gameinfo_image_url(const hub::GameEntry& e) {
+    Query q;
+    if (!query_for(e, "", &q) || is_mod_entry(e)) return "";
+    if (const hub::GameInfo* cat = hub::find_game(e.catalog_id)) if (e.catalog_id != "smash64") q.alt_title = cat->title;   // the same record gameinfo_prefetch fills
+    if (e.catalog_id == "smash64") q.alt_title = "Super Smash Bros.";
+    const std::string name = gameinfo::cache_name(q);
+    Worker* w = W();
+    {
+        std::lock_guard<std::mutex> l(w->mu);
+        auto it = w->images.find(name);
+        if (it != w->images.end()) return it->second;
+    }
+    if (ImGui::GetCurrentContext()) drain_results();
+    auto sl = g_slots.find(name);
+    if (sl != g_slots.end() && sl->second.st == Slot::Done && !sl->second.on.image_url.empty()) return sl->second.on.image_url;
+    static std::set<std::string> asked;
+    if (asked.insert(name).second) {
+        const std::string cdir = cache_dir();   // a getenv / path join, no disk access
+        std::lock_guard<std::mutex> l(w->mu);
+        if (w->cache_dir.empty()) w->cache_dir = cdir;
+        if (!w->started) { w->started = true; std::thread(worker_main).detach(); }
+        w->img_reads.push_back({name, q});
+        w->cv.notify_one();
+    }
+    return "";
 }
 
 /* Screenshot aid: HUB_SHOT_INFO="n64;Super Smash Bros.;NALE|gba;Pokemon Emerald;BPEE" replaces the fake library with these games

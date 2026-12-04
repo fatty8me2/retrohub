@@ -3,8 +3,9 @@
  *
  *  - Offline metadata: data/gameinfo.tsv, built by scripts/gameinfo_build.js from libretro-database metadat/
  *    (CC BY-SA 4.0; see THIRD_PARTY.md): developer, publisher, genre, release year/month, players, ESRB, Famitsu/Edge scores.
- *  - Online extras (description, review scores, age ratings): Wikidata + Wikipedia REST summary, no API key, resolved on demand
- *    by resolve_online() through a Fetcher and cached per game by the caller (cache_to_json / cache_from_json).
+ *  - Online extras (description, review scores, age ratings, the lead image): Wikidata + Wikipedia REST summary + the article's
+ *    wikitext (its {{Video game reviews}} table), no API key, resolved on demand by resolve_online() through a Fetcher and cached per
+ *    game by the caller (cache_to_json / cache_from_json).
  *    A match needs BOTH the title (label/alias) and the platform to agree; otherwise nothing from the web is shown. */
 
 #include <cstdint>
@@ -77,11 +78,17 @@ struct Online {
     std::string description;           // Wikipedia summary extract
     std::string page_url;              // article the description comes from
     std::string source;                // "Wikipedia" / "GameTDB" (who wrote the description)
-    int rev = 0;                       // kCacheRev of the code that fetched it: older entries without a description are looked up again
-    std::vector<Rating> ratings;       // review scores from Wikidata (P444 + P447)
+    int rev = 0;                       // kCacheRev of the code that fetched it: older entries are looked up again once (cache_stale)
+    /* Review scores, one per source: the article's {{Video game reviews}} table (the value for our platform), then Wikidata P444 + P447
+     * for the sources the table lacks (merge_ratings). Display order is rating_chips()'s business, not this list's. */
+    std::vector<Rating> ratings;
     std::string esrb, pegi;            // "T", "PEGI 12"
     std::string developer, publisher, genre;
-    int year = 0;
+    int year = 0;                      // earliest release on our platform (Wikidata P577; see resolve_online)
+    /* The article's lead image from the REST summary (originalimage, else thumbnail): for a game article that is the box art. Only
+     * https jpg/png/webp, query string dropped (clean_image_url); "" = none, or an SVG (a logo, never a cover). Pixel size when known. */
+    std::string image_url;
+    int image_w = 0, image_h = 0;
 };
 
 /* GET callback: true when an HTTP response arrived (status set); false on a network error. */
@@ -89,7 +96,7 @@ using Fetcher = std::function<bool(const std::string& url, std::string* body, in
 
 /* Wikidata platform item for a library system; "" when unknown. */
 std::string platform_qid(const std::string& system);
-/* Every platform item accepted for a system (Switch also accepts Switch 2). */
+/* Every platform item accepted for a system (Switch also accepts Switch 2; Xbox Series = the X/S family item and the two consoles). */
 std::vector<std::string> platform_qids(const std::string& system);
 /* Titles to look up, best first, deduplicated by normalize(): curated alt_title, the cleaned library title, and the full form of the short
  * ones ("Zelda: The Wind Waker" -> "The Legend of Zelda: The Wind Waker"). */
@@ -99,10 +106,42 @@ std::string url_search(const std::string& text);
 std::string url_entities(const std::vector<std::string>& ids);
 std::string url_labels(const std::vector<std::string>& ids);
 std::string url_summary(const std::string& wiki_title);
+/* The article's current wikitext through the Action API (redirects followed, JSON formatversion 2: query.pages[0].revisions[0].slots
+ * .main.content). One request per matched game, made only after the summary said "standard" article. */
+std::string url_wikitext(const std::string& wiki_title);
 
 enum class ResolveResult { Ok, NotFound, NetworkError };
-/* Looks the game up. Network failure -> NetworkError (nothing to cache). NotFound = no confident title+platform match. */
+/* Looks the game up: Wikidata search + entities + labels, the Wikipedia summary, then the article's wikitext for its review table.
+ * Network failure (or 429 / 5xx) on any of them -> NetworkError (nothing to cache). NotFound = no confident title+platform match.
+ * Deprecated-rank Wikidata statements are ignored everywhere (a withdrawn platform, a slipped release date). */
 ResolveResult resolve_online(const Query& q, const Fetcher& fetch, Online* out);
+
+/* ---- review scores from the Wikipedia article ---- */
+/* Every {{Video game reviews}} template (or one of its redirects: "VG Reviews", "Vgreviews", "VG reception", ...) in an article's
+ * wikitext, raw (comments and refs included), in page order. A template inside an HTML comment does not count. */
+std::vector<std::string> review_templates(const std::string& wikitext);
+/* Review scores from an article's {{Video game reviews}} table for a library system (system_short()), in table order, one per source:
+ *  - names: the template's parameter codes mapped to the outlet ("MC" -> "Metacritic", "NLife" -> "Nintendo Life", "rev1" -> its own
+ *    name); unknown codes are skipped;
+ *  - values: refs, footnote templates ({{efn}}, {{sfn}}, ...), comments, links and markup stripped to the bare score ("9.5/10", "96%",
+ *    "A+"); "/100" dropped like the Wikidata path ("94"); a reviewer panel ("10/10, 9/10, 9/10, 10/10") becomes Famitsu's total
+ *    ("38/40") or everyone else's average ("9.5/10"); "wikidata", platform switches ("NGC = true") and verdicts without a score skipped;
+ *  - platform: the multi-column form (MC_NGC, IGN_WII, rev1_WIIU) uses our platform's column when the table has one (other columns
+ *    are other versions, e.g. an HD remaster) and the first column otherwise; inside one value, "PS5: 97/100<br>XSXS: 98/100",
+ *    "9.4/10 (N64)" and {{ubl|...}} lists pick the line labelled with our platform, else the first line.
+ * Several tables: the first one with a column for our platform, else the first. Pure; never throws on malformed wikitext. */
+std::vector<Rating> parse_review_scores(const std::string& wikitext, const std::string& system);
+/* Display name of a {{Video game reviews}} parameter code ("GSpot" -> "GameSpot"); "" when unknown. */
+std::string review_source_name(const std::string& code);
+/* `primary` (the article's table) plus the `extra` entries (Wikidata) whose source it does not have, one entry per source (first wins;
+ * sources compared lowercase alphanumerics only: "GamesRadar+" == "GamesRadar"). */
+std::vector<Rating> merge_ratings(const std::vector<Rating>& primary, const std::vector<Rating>& extra);
+/* A score as a fraction 0..1 for colouring: "9.5/10", "96%", letter grades ("A+", "C-"), bare numbers out of 100 (Famitsu out of 40,
+ * Edge out of 10); < 0 when it is not a score ("Essential"). */
+double score_fraction(const std::string& source, const std::string& text);
+/* The URL of a lead image worth keeping as a cover: https, path ending .jpg/.jpeg/.png/.webp and no ".svg" anywhere (a rasterised SVG
+ * thumbnail is still a logo), query string and fragment dropped. "" otherwise. */
+std::string clean_image_url(const std::string& url);
 
 /* GameTDB record for a query (id from the serial first, then the title), or nullptr. The caller owns the network side (gametdb::index_for). */
 using TdbFinder = std::function<std::optional<gametdb::Rec>(const Query&)>;
@@ -116,19 +155,25 @@ ResolveResult resolve_description(const Query& q, const Fetcher& fetch, const Td
 std::string generated_description(const Query& q, const Meta& m, const Online& o, bool nx2 = false, const std::string& fan_base = "");
 std::string system_display_name(const std::string& system_short, bool nx2 = false);
 
-constexpr int kCacheRev = 2;   // 2: sitelink redirects accepted, GameTDB fallback, Switch 2, title variants
+/* 2: sitelink redirects accepted, GameTDB fallback, Switch 2, title variants.
+ * 3: Wikipedia review table, lead image, Xbox Series, platform-specific release year, deprecated statements ignored. Every entry
+ *    written by an older rev is looked up again ONCE (the new one is written with rev 3, so it then follows the normal 90 / 7 day rules). */
+constexpr int kCacheRev = 3;
 
 /* Cache file name (no directory) for a query: "<system>_<normalized title>.json". */
 std::string cache_name(const Query& q);
 std::string cache_to_json(const Online& o);
 bool cache_from_json(const std::string& text, Online* o);
-/* Should the cached result be refreshed now? Ok: after 90 days; NotFound: after 7 days; Unknown: always. */
+/* Should the cached result be refreshed now? Written by an older kCacheRev: yes (once). Ok: after 90 days; NotFound: after 7 days;
+ * Unknown: always. */
 bool cache_stale(const Online& o, int64_t now);
 
 /* ---- presentation ---- */
 struct Chip { std::string label, value; };
-/* Rating chips in display order (Metacritic, GameRankings, Famitsu, Edge, IGN, others), at most `max`. Offline Famitsu/Edge are merged in. */
-std::vector<Chip> rating_chips(const Meta& m, const Online& o, size_t max = 5);
+/* Rating chips in display order, at most `max`: the aggregates first (Metacritic, OpenCritic, GameRankings), then the outlets (Famitsu,
+ * IGN, GameSpot, Edge, Game Informer, Eurogamer, Nintendo Life, ...), then the rest in stored order. Offline Famitsu/Edge are merged in
+ * when the online list has none. */
+std::vector<Chip> rating_chips(const Meta& m, const Online& o, size_t max = 6);
 /* "ESRB T" style age badge text from libretro data and/or Wikidata; "" when none. */
 std::string age_badge(const Meta& m, const Online& o);
 std::string players_text(int n);                 // "1 player" / "1-4 players" / ""
