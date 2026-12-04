@@ -1,6 +1,16 @@
 {
   "versions": [
     {
+      "version": "1.46.8",
+      "date": "2026-12-04",
+      "title": "GTA VI you installed yourself counts",
+      "new": [],
+      "improved": [],
+      "fixed": [
+        "GTA VI installed outside RetroHub (by running the repack's setup yourself, to any folder) is now found and shows as installed in your Xbox Series library; Play starts its Americas launcher. Press Rescan if it does not appear right away"
+      ]
+    },
+    {
       "version": "1.46.7",
       "date": "2026-12-03",
       "title": "All your shared pack games show up",

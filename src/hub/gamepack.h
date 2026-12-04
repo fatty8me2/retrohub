@@ -211,7 +211,14 @@ std::string xbox_game_dir(const std::string& game_dir);
 std::string xbox_launcher_exe(const std::string& game_dir);
 /* The library entry of an installed Xbox pack game (key xbox:<slug>, path = the installer exe so it never changes when the launcher appears). */
 hub::GameEntry xbox_entry(const std::string& game_dir, const std::string& title);
-/* Every installed (gamepack.done) Xbox pack game under pack_root(). */
+/* The Xbox Series pack titles RetroHub knows by name (the code-named folders' real titles). */
+std::vector<std::string> xbox_titles();
+/* A copy the player installed outside RetroHub (found through Windows' installed-programs list): an entry when `display_name` is a known
+ * Xbox pack title and `install_dir` holds the game's launcher (path = that launcher, so Play starts it), else an entry with an empty key. */
+hub::GameEntry xbox_installed_entry(const std::string& display_name, const std::string& install_dir);
+/* True for an entry whose path is the launcher itself (a copy installed outside RetroHub), not a pack installer / marker. */
+bool xbox_path_is_launcher(const hub::GameEntry& e);
+/* Every installed (gamepack.done) Xbox pack game under pack_root(), plus known Xbox games installed elsewhere (Windows uninstall list). */
 std::vector<hub::GameEntry> xbox_entries();
 /* True for the sentinel the entry path points at (<pack_root>\xbox\<title>\...): the game folder it sits in, else "". */
 std::string xbox_game_dir_of(const hub::GameEntry& e);

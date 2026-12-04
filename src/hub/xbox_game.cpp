@@ -50,6 +50,15 @@ bool shell_run(const std::string& exe, const std::string& params, const std::str
 
 bool installer_open(const std::string& dir) { return g_installers.count(dir) > 0; }
 
+/* The launcher to start: a copy installed outside RetroHub points straight at it (no folder walk over the whole game install), else the lookup. */
+std::string launcher_of(const hub::GameEntry& e, const std::string& dir, bool fresh = false) {
+    if (hubgp::xbox_path_is_launcher(e)) {
+        std::error_code ec;
+        return fs::is_regular_file(fs::u8path(e.path), ec) ? e.path : std::string();
+    }
+    return launcher_for(dir, fresh);
+}
+
 }  // namespace
 
 bool is_xbox(const hub::GameEntry& e) { return e.system == hub::System::Xbox; }
@@ -58,7 +67,7 @@ std::string xbox_play_label(const hub::GameEntry& e) {
     const std::string dir = hubgp::xbox_game_dir_of(e);
     if (dir.empty()) return "Play";
     if (installer_open(dir)) return "Installing...";
-    return launcher_for(dir).empty() ? "Continue with installer" : "Play";
+    return launcher_of(e, dir).empty() ? "Continue with installer" : "Play";
 }
 
 bool xbox_can_press(const hub::GameEntry& e) {
@@ -70,12 +79,13 @@ void xbox_play(const hub::GameEntry& e) {
     const std::string dir = hubgp::xbox_game_dir_of(e);
     if (dir.empty()) { set_notice("This game's files are missing. Reinstall it from the library.", 10.0); return; }
     if (installer_open(dir)) { set_notice("The installer is already open.", 6.0); return; }
-    const std::string launcher = launcher_for(dir, true);
+    const std::string launcher = launcher_of(e, dir, true);
     if (!launcher.empty()) {   // installed: start the game's launcher
         if (shell_run(launcher, "", fs::u8path(launcher).parent_path().u8string(), nullptr)) set_notice("Starting " + e.title + "...", 6.0);
         else set_notice("Could not start " + e.title + "'s launcher.", 10.0);
         return;
     }
+    if (hubgp::xbox_path_is_launcher(e)) { set_notice(e.title + "'s launcher is missing. Reinstall the game, then press Rescan.", 10.0); return; }
     const std::string setup = hubgp::xbox_setup_exe(dir);
     if (setup.empty()) { set_notice("The installer for " + e.title + " is missing. Reinstall it from the library.", 10.0); return; }
     {   // the repack's installer unpacks into <game folder>\Game (pre-filled; the player can still change it)

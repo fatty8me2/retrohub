@@ -327,7 +327,23 @@ int main()
         hub::GameEntry e = xbox_entry(d.string(), "Grand Theft Auto VI");
         CHECK(e.system == hub::System::Xbox && e.key == "xbox:grand-theft-auto-vi" && e.path.find("setup.exe") != std::string::npos);
         CHECK(fs::path(xbox_game_dir_of(e)) == d);
+        CHECK(!xbox_path_is_launcher(e));   // a pack install points at its installer
         fs::remove_all(d, ec);
+
+        // a copy the player installed by hand (Windows uninstall list): launcher at the top, a lowercase "game" folder with other exes
+        const fs::path g = fs::temp_directory_path() / "hubgp_xbox_ext" / "Grand Theft Auto VI";
+        fs::remove_all(g.parent_path(), ec);
+        fs::create_directories(g / "game", ec);
+        touch(g / "unins000.exe"); touch(g / "game" / "game_scarlett_master.exe"); touch(g / "game" / "darner.exe");
+        CHECK(xbox_installed_entry("Grand Theft Auto VI", g.string()).key.empty());   // no launcher yet: not installed
+        touch(g / "AmericasLauncher.exe");
+        hub::GameEntry x = xbox_installed_entry("Grand Theft Auto VI", g.string());
+        CHECK(x.key == "xbox:grand-theft-auto-vi" && x.system == hub::System::Xbox && x.title == "Grand Theft Auto VI");
+        CHECK(fs::path(x.path) == g / "AmericasLauncher.exe" && xbox_path_is_launcher(x));
+        CHECK(fs::path(xbox_game_dir_of(x)) == g);
+        CHECK(xbox_installed_entry("Grand Theft Auto V", g.string()).key.empty());       // another program's entry is ignored
+        CHECK(xbox_installed_entry("Grand Theft Auto VI", (g / "nope").string()).key.empty());
+        fs::remove_all(g.parent_path(), ec);
     }
 
     {   // games buried in collection folders (the real GamePack2 shape): NES/Nintendo/*, N64/N64/ROMS/*, N64/N64/EMULATEURS skipped

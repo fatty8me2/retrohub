@@ -1306,6 +1306,8 @@ std::string xbox_setup_exe(const std::string& game_dir) {
 
 std::string xbox_game_dir(const std::string& game_dir) { return S(P(game_dir) / "Game"); }
 
+static std::string xbox_find_launcher(const std::string& dir);
+
 std::string xbox_launcher_exe(const std::string& game_dir) {
     std::error_code ec;
     {   // an explicit launcher.txt: first line, absolute or relative to the game folder
@@ -1320,7 +1322,13 @@ std::string xbox_launcher_exe(const std::string& game_dir) {
             }
         }
     }
-    const fs::path root = P(xbox_game_dir(game_dir));
+    return xbox_find_launcher(xbox_game_dir(game_dir));
+}
+
+/* The best "americas ... launcher" exe under `dir` (4 folders deep at most), "" when there is none. */
+static std::string xbox_find_launcher(const std::string& dir) {
+    std::error_code ec;
+    const fs::path root = P(dir);
     std::string best;
     int best_score = 0;
     for (fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
@@ -1351,15 +1359,77 @@ hub::GameEntry xbox_entry(const std::string& game_dir, const std::string& title)
     return e;
 }
 
+std::vector<std::string> xbox_titles() { return {xbox_alias("SecretSauce")}; }
+
+hub::GameEntry xbox_installed_entry(const std::string& display_name, const std::string& install_dir) {
+    hub::GameEntry none;
+    if (display_name.empty() || install_dir.empty()) return none;
+    std::string title;
+    for (const std::string& t : xbox_titles()) if (pack_key(t) == pack_key(display_name)) title = t;
+    if (title.empty()) return none;
+    std::error_code ec;
+    if (!fs::is_directory(P(install_dir), ec)) return none;
+    const std::string launcher = xbox_find_launcher(install_dir);   // the install folder itself (a repack run by hand has no Game subfolder)
+    if (launcher.empty()) return none;
+    hub::GameEntry e = xbox_entry(install_dir, title);   // same key as a pack install, so the shared-pack card counts it as owned
+    e.path = launcher;
+    auto sz = fs::file_size(P(launcher), ec);
+    e.size = ec ? 0 : (uint64_t)sz;
+    return e;
+}
+
+bool xbox_path_is_launcher(const hub::GameEntry& e) {
+    if (e.system != hub::System::Xbox || e.path.empty()) return false;
+    std::string n = lower_name(S(P(e.path).filename()));
+    if (n.size() < 5 || n.compare(n.size() - 4, 4, ".exe") != 0 || xbox_noise_exe(n)) return false;
+    return n.find("americas") != std::string::npos || n.find("launch") != std::string::npos;
+}
+
+#if defined(_WIN32)
+/* (DisplayName, InstallLocation) of every program in Windows' installed-programs list (machine 64/32-bit views + this user). */
+static std::vector<std::pair<std::string, std::string>> uninstall_list() {
+    std::vector<std::pair<std::string, std::string>> out;
+    const wchar_t* sub = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
+    struct View { HKEY root; REGSAM sam; };
+    for (const View& v : {View{HKEY_LOCAL_MACHINE, KEY_WOW64_64KEY}, View{HKEY_LOCAL_MACHINE, KEY_WOW64_32KEY}, View{HKEY_CURRENT_USER, 0}}) {
+        HKEY k = nullptr;
+        if (RegOpenKeyExW(v.root, sub, 0, KEY_READ | v.sam, &k) != ERROR_SUCCESS) continue;
+        for (DWORD i = 0;; ++i) {
+            wchar_t name[256];
+            DWORD nl = 256;
+            if (RegEnumKeyExW(k, i, name, &nl, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) break;
+            auto val = [&](const wchar_t* field) {
+                wchar_t buf[1024];
+                DWORD bl = sizeof buf;
+                if (RegGetValueW(k, name, field, RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ, nullptr, buf, &bl) != ERROR_SUCCESS) return std::string();
+                return S(fs::path(std::wstring(buf)));
+            };
+            std::string dn = val(L"DisplayName"), loc = val(L"InstallLocation");
+            if (!dn.empty() && !loc.empty()) out.emplace_back(dn, loc);
+        }
+        RegCloseKey(k);
+    }
+    return out;
+}
+#endif
+
 std::vector<hub::GameEntry> xbox_entries() {
     std::vector<hub::GameEntry> v;
+    std::set<std::string> keys;
     std::error_code ec;
     const fs::path root = P(pack_root()) / "xbox";
     for (fs::directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
         std::error_code e2;
         if (!it->is_directory(e2) || !fs::is_regular_file(it->path() / "gamepack.done", e2)) continue;
         v.push_back(xbox_entry(S(it->path()), S(it->path().filename())));
+        keys.insert(v.back().key);
     }
+#if defined(_WIN32)
+    for (const auto& p : uninstall_list()) {   // copies installed outside RetroHub (e.g. the repack run by hand into D:\Games)
+        hub::GameEntry e = xbox_installed_entry(p.first, p.second);
+        if (!e.key.empty() && keys.insert(e.key).second) v.push_back(e);
+    }
+#endif
     return v;
 }
 
