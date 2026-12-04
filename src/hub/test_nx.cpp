@@ -310,10 +310,56 @@ static void test_parsers() {
     CHECK(nx::title_id_from_name("nothing [1234]") == 0);
     CHECK(nx::clean_title("Super Game [0100ABCD12340000][v0] (USA)") == "Super Game");
     CHECK(nx::clean_title("A_B  C") == "A B C");
+    // clean_title ends with tidy_title: file-name leftovers on a stem come off too, capitalisation kept
+    CHECK(nx::clean_title("Pokemon Pokopia + update 2.0.1.nup") == "Pokemon Pokopia");
+    CHECK(nx::clean_title("pokemon pokopia + update 2.0.1.nup") == "pokemon pokopia");
     CHECK(nx::key_for(0x0100ABCD12340000ull, "x") == "switch:0100abcd12340000");
     CHECK(nx::key_for(0, "my-game") == "switch:file-my-game");
     CHECK(nx::title_id_from_key("switch:0100abcd12340000") == 0x0100ABCD12340000ull);
     CHECK(nx::title_id_from_key("switch:file-x") == 0 && nx::title_id_from_key("n64:abc") == 0);
+}
+
+/* tidy_title: file-name leftovers off a library title, the player's wording and capitalisation kept. */
+static void test_tidy_title() {
+    using nx::tidy_title;
+    // the reported bug: the Pokopia .nup shows as "pokemon pokopia + update 2.0.1.nup"
+    CHECK(tidy_title("pokemon pokopia + update 2.0.1.nup") == "pokemon pokopia");
+    CHECK(tidy_title("Pokemon Pokopia + update 2.0.1.nup") == "Pokemon Pokopia");
+    CHECK(tidy_title("Pokemon Pokopia + update 2.0.1.NUP") == "Pokemon Pokopia");
+    // chained / mixed tags and other separators, case-insensitive; spaced or not: "+Update", "+ update", "&DLCs" all cut
+    CHECK(tidy_title("Title + Update v1.2.0 + DLC.nsp") == "Title");   // chained: both tags come off
+    CHECK(tidy_title("Title +Update v1.2.0&DLCs") == "Title");
+    CHECK(tidy_title("Title +Update v1.2.0") == "Title");        // no space after the "+"
+    CHECK(tidy_title("Title + DLC.nsp") == "Title");
+    CHECK(tidy_title("Title - patch 1.0.2") == "Title");
+    CHECK(tidy_title("Title & DLCs") == "Title");
+    CHECK(tidy_title("Title + update 2.0.1") == "Title");        // spaced "+" cuts too; the version goes with the tag
+    CHECK(tidy_title("  Spaced   Out  ") == "Spaced Out");
+    // separators that are the last thing in the string: not a tag, and must not throw
+    CHECK(tidy_title("Game &") == "Game &");
+    CHECK(tidy_title("Game +") == "Game +");
+    CHECK(tidy_title("Title - ") == "Title -");                   // trailing whitespace is trimmed only
+    // "&" between two words is not a tag: "Mario & Luigi" / "Sonic & Knuckles" stay as they are
+    CHECK(tidy_title("Mario & Luigi") == "Mario & Luigi");
+    CHECK(tidy_title("Sonic & Knuckles") == "Sonic & Knuckles");
+    // a trailing standalone version comes off only when a title is left before it
+    CHECK(tidy_title("Game v1.0.1") == "Game");
+    CHECK(tidy_title("Game v2.0.1") == "Game");                   // any major, not just v1
+    CHECK(tidy_title("Game v2") == "Game");
+    CHECK(tidy_title("Game (v1.0.1)") == "Game");
+    CHECK(tidy_title("Game v1.0.1.nup") == "Game");
+    CHECK(tidy_title("v1.0.1") == "v1.0.1");            // everything is suffix: stays as it was
+    CHECK(tidy_title("(v1.0.1)") == "(v1.0.1)");
+    CHECK(tidy_title("Game Updates") == "Game Updates"); // "updates" is not the tag word
+    CHECK(tidy_title("Super Update Game") == "Super Update Game");   // the word "update" in the middle stays
+    CHECK(tidy_title("Update") == "Update");
+    CHECK(tidy_title("+ update 2.0.1.nup") == "+ update 2.0.1");   // the cut would empty the title, so only ".nup" comes off
+    // "Game [0100ABCD00000000] (v1.0).xci" style names stay clean (clean_title strips the bracket tags first)
+    CHECK(nx::clean_title("Game [0100ABCD00000000] (v1.0).xci") == "Game");
+    CHECK(tidy_title("Game [0100ABCD00000000] (v1.0).xci") == "Game [0100ABCD00000000]");   // tidy_title leaves the [title id]; the extension and the "(v1.0)" version go
+    CHECK(nx::clean_title("Game [0100ABCD00000000] (v1.0).nsp") == "Game");
+    // empty / whitespace-only input is untouched
+    CHECK(tidy_title("").empty() && tidy_title("   ").empty());
 }
 
 static void test_garbage() {
@@ -379,6 +425,8 @@ static void test_files_and_scan() {
     write_file(games / "Switch2" / "Zelda OoT [04004860224DEC000].nup",   // the user's case: a standalone update, a 17-digit name tag
                make_nup({{0x0400486024DEC000ull, 1, 1, 0x20000, true, tlv(9, localized({{"en-US", "Ocarina of Time"}}))}}));
     write_file(games / "Bare [0400ABAB00000000].NUP", make_nup({{0x0400ABAB00000000ull, 0, 0, 0, true, {}}}));
+    write_file(games / "Pokemon Pokopia + update 2.0.1.nup",   // the reported case: metadata title literally carries the file name
+               make_nup({{0x0100A0A000000000ull, 1, 1, 0x20000, true, tlv_s(5, "pokemon pokopia + update 2.0.1.nup")}}));
     write_file(games / "Addon Pack.nup", make_nup({{0x0400ABAB00001001ull, 2, 0, 0, true, {}}}));
     write_file(games / "broken.nup", Bytes(0x200, 0x5A));                    // a non-game GBA stays unlisted
 
@@ -395,7 +443,7 @@ static void test_files_and_scan() {
     auto find = [&](const std::string& key) -> const GameEntry* { for (auto& g : lib) if (g.key == key) return &g; return nullptr; };
     int sw = 0;
     for (auto& g : lib) if (g.system == System::Switch) ++sw;
-    CHECK(sw == 10);   // Super Game, Tagged Only, 2 xci, 2 nro, 2 loose dumps, 2 nup
+    CHECK(sw == 11);   // Super Game, Tagged Only, 2 xci, 2 nro, 2 loose dumps, 3 nup
     const GameEntry* mk = find("switch:0400abcd12340000");
     CHECK(mk && mk->system == System::Switch && mk->nx2 && mk->title == "Mario Kart World" && mk->serial == "0400ABCD12340000");
     CHECK(mk && mk->path.size() > 4 && mk->path.compare(mk->path.size() - 4, 4, "main") == 0);
@@ -411,6 +459,9 @@ static void test_files_and_scan() {
     CHECK(oot && oot->path.size() > 4 && oot->path.compare(oot->path.size() - 4, 4, ".nup") == 0);
     const GameEntry* bare = find("switch:0400abab00000000");
     CHECK(bare && bare->title == "Bare" && bare->nx2);
+    const GameEntry* pkmn = find("switch:0100a0a000000000");   // tidy_title fixes metadata titles carrying the file name too
+    CHECK(pkmn && pkmn->title == "pokemon pokopia");
+    CHECK(nx::identify_file(U8(games / "Pokemon Pokopia + update 2.0.1.nup"), &id) && id.title == "pokemon pokopia");
     for (auto& g : lib) CHECK(g.path.find("Addon Pack") == std::string::npos && g.path.find("broken.nup") == std::string::npos);
     CHECK(nx::identify_file(U8(games / "Switch2" / "Zelda OoT [04004860224DEC000].nup"), &id) && id.format == "nup" && !id.loose);
     CHECK(nx::identify_file(U8(games / "broken.nup"), &id) == false);
@@ -667,6 +718,7 @@ static void test_dump_check() {
 int main(int argc, char** argv) {
     if (argc >= 3 && std::string(argv[1]) == "--probe") return probe(argv[2]);
     test_parsers();
+    test_tidy_title();
     test_garbage();
     test_nup();
     test_nup_icon();

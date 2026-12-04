@@ -69,6 +69,82 @@ uint64_t title_id_from_name(const std::string& name) {
     return 0;
 }
 
+std::string tidy_title(const std::string& t) {
+    /* Library titles keep the player's wording and capitalisation; only file-name leftovers come off: one trailing package extension
+     * (".nup"), a trailing "+ update 2.0.1" / "& DLCs" tag, and a trailing standalone version like " v1.0.1" / " (v1.0.1)". The word
+     * "update" in the middle of a title is never touched, and a title that would become empty stays as it was (just trimmed). */
+    auto trim = [](std::string s) {
+        size_t b = s.find_first_not_of(" \t\r\n");
+        if (b == std::string::npos) return std::string();
+        size_t e = s.find_last_not_of(" \t\r\n");
+        return s.substr(b, e - b + 1);
+    };
+    const std::string orig = trim(t);
+    std::string s = orig;
+    // collapse repeated spaces
+    {
+        std::string r;
+        for (char c : s) { if ((c == ' ' || c == '\t') && !r.empty() && r.back() == ' ') continue; r.push_back(c == '\t' ? ' ' : c); }
+        s = r;
+    }
+    bool done = false;
+    while (!done) {
+        done = true;
+        // one trailing package extension, case-insensitive
+        for (const char* ext : {".nup", ".nsp", ".nsz", ".xci", ".xcz", ".nro"}) {
+            const size_t el = std::strlen(ext);
+            if (s.size() > el && lower(s.substr(s.size() - el, el)) == ext) { s = trim(s.substr(0, s.size() - el)); done = false; break; }
+        }
+        // a trailing "+ update 2.0.1" / "& DLCs" / " - patch ..." tag (whole words only, spaced or not: "+Update", "+ update", "&DLCs"),
+        // as many as are chained: "+ Update v1.2.0 + DLC". A candidate cuts only when a title is left before it, so "+ update 2.0.1"
+        // (which would become empty) is kept.
+        for (;;) {
+            const std::string l = lower(s);
+            bool cut = false;
+            for (size_t p = 0; p + 1 <= l.size() && !cut; ++p) {   // p = first character of the separator
+                size_t sl = 0;
+                if (l[p] == '+' || l[p] == '&') sl = 1;
+                else if (p + 3 <= l.size() && l.compare(p, 3, " - ") == 0) sl = 3;
+                if (!sl) continue;
+                // The text before the separator must be a real title: empty means the whole name would go ("+ update 2.0.1.nup" stays),
+                // and digits/punctuation alone means the whole name is a version ("v1.0.1" keeps its "v"; the version rule below
+                // takes it off intact). The candidate is only skipped; a later separator may still cut.
+                const std::string pre = trim(s.substr(0, p));
+                if (pre.empty() || std::all_of(pre.begin(), pre.end(), [](char c) { return std::isspace((unsigned char)c) || std::isdigit((unsigned char)c) || c == '.' || c == 'v' || c == 'V'; })) continue;
+                size_t q = p + sl;   // first character the tag text may hold
+                while (q < l.size() && (l[q] == ' ' || l[q] == '\t')) ++q;
+                if (q >= l.size()) continue;   // the separator is the last thing in the string: not a tag
+                for (const char* w : {"update", "upd", "dlc", "dlcs", "patch"}) {
+                    const size_t wl = std::strlen(w);
+                    if (q + wl > l.size() || l.compare(q, wl, w) != 0) continue;
+                    if (q + wl < l.size() && std::isalnum((unsigned char)l[q + wl])) continue;   // "updates"/"dlcx" is not the tag word
+                    s = pre;
+                    cut = true;
+                    break;
+                }
+            }
+            if (!cut) break;
+            done = false;   // the cut title may now end in an extension or version
+        }
+        // a trailing standalone version " v<digits>(.<digits>)*" or " (v<digits>(.<digits>)*)" (any major; only when a title is left before it)
+        if (done && !s.empty()) {
+            auto is_dig = [](char c) { return std::isdigit((unsigned char)c); };
+            size_t e = s.size();
+            const bool closed = e > 0 && s[e - 1] == ')';   // the "(v...)" form closes with a ")"
+            if (closed) --e;
+            while (e > 0 && (is_dig(s[e - 1]) || s[e - 1] == '.')) --e;   // the trailing digit/dot run
+            const bool bare = !closed && e >= 2 && s[e - 1] == 'v' && s[e - 2] == ' ';                  // " v<run>"
+            const bool paren = closed && e >= 3 && s[e - 1] == 'v' && s[e - 2] == '(' && s[e - 3] == ' ';   // " (v<run>)" closing at the very end
+            if (e < s.size() && (bare || paren)) {
+                const size_t cut = e - (paren ? 3 : 2);   // the " v" / " (v" that introduces the run
+                if (!is_dig(s[cut - 1]) && !trim(s.substr(0, cut)).empty()) { s = trim(s.substr(0, cut)); done = false; }
+            }
+        }
+    }
+    if (s.empty()) return orig;
+    return s;
+}
+
 std::string clean_title(const std::string& name) {
     std::string o;
     int depth = 0;
@@ -80,7 +156,7 @@ std::string clean_title(const std::string& name) {
     std::string r;
     for (char c : o) { if (c == ' ' || c == '\t') { if (!r.empty() && r.back() != ' ') r.push_back(' '); } else r.push_back(c); }
     while (!r.empty() && r.back() == ' ') r.pop_back();
-    return r;
+    return tidy_title(r);
 }
 
 bool is_base_title(uint64_t id) { return id != 0 && (id & 0xFFF) == 0; }
@@ -208,7 +284,7 @@ bool parse_nup(const ReadFn& read, uint64_t file_size, Ident* out, std::vector<u
                 Ident n;
                 if (parse_npdm(pl, sz, &n)) out->nx2 = n.nx2;
             } else if (type == 5) {
-                out->title = cstr(pl, sz);
+                out->title = tidy_title(cstr(pl, sz));
             } else if (icon && type == 3) {   // the package's own icon (JPEG / PNG), bounded
                 if (sz > 0 && sz <= kMaxIconBytes && icon_fallback.empty()) icon_fallback.assign(pl, pl + sz);
             } else if (icon && type == 10) {   // localized icons: same record layout as type 9, English preferred, else the first
@@ -242,6 +318,7 @@ bool parse_nup(const ReadFn& read, uint64_t file_size, Ident* out, std::vector<u
                     if (lower(lang).rfind("en", 0) == 0 && !t.empty()) { localized = t; break; }
                 }
                 if (localized.empty()) localized = first;
+                localized = tidy_title(localized);
             }
             p += sz;
         }
@@ -295,6 +372,7 @@ bool identify_file(const std::string& path, Ident* out) {
         if (!ok) return false;
         if (id.title.empty()) id.title = clean_title(stem);
         if (!id.title_id) id.title_id = title_id_from_name(stem);
+        id.title = tidy_title(id.title);   // metadata can carry the original file name, extension and "update" / "DLC" tag included
         *out = id;   // update_or_dlc is decided by the package kinds, not by the id bits
         return true;
     } else if (ext == ".nro") {
@@ -324,13 +402,14 @@ bool identify_file(const std::string& path, Ident* out) {
             if (!folder.empty()) id.title = folder;   // players name dumps; the NPDM name is a fallback
             if (!id.title_id) id.title_id = title_id_from_name(top);
         }
-        if (ok) { id.update_or_dlc = false; finish(&id); }
+        if (ok) { id.update_or_dlc = false; finish(&id); id.title = tidy_title(id.title); }
         *out = id;
         return ok;
     }
     if (!ok) return false;
     if (!id.title_id) id.title_id = title_id_from_name(stem);
     finish(&id);
+    id.title = tidy_title(id.title);   // metadata titles that literally contain the file name (extension, "update" / "DLC" tag) are cleaned too
     *out = id;
     return true;
 }

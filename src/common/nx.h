@@ -54,6 +54,10 @@ bool nup_icon_file(const std::string& path, std::vector<uint8_t>* icon);
 uint64_t title_id_from_name(const std::string& name);
 /* "Super Game [0100ABCD12340000][v0] (USA)" -> "Super Game". */
 std::string clean_title(const std::string& name);
+/* Library titles keep the player's wording; only file-name leftovers come off, without touching capitalisation: one trailing package
+ * extension (.nup .nsp .nsz .xci .xcz .nro), a trailing "+ update 2.0.1" / "& DLCs" / " - patch ..." tag (whole words), and a trailing
+ * standalone " v1.0.1" / " (v1.0.1)" version. "Super Update Game" is untouched; a title that would become empty stays as it was. */
+std::string tidy_title(const std::string& t);
 /* Base game = application title id with the low 12 bits zero (0x800 = update, 0x1000+ = DLC). Switch 2 program ids (04xx...) follow the same rule. */
 bool is_base_title(uint64_t title_id);
 

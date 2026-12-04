@@ -3136,7 +3136,7 @@ struct CacheRec {
     std::string skip;   // !ok archive: why it was skipped
 };
 
-constexpr int kCacheVersion = 13;  // 13: Wii (System::Wii; .wbfs scanned; .wad still unsupported)
+constexpr int kCacheVersion = 14;  // 14: Switch titles tidied (tidy_title: ".nup" extension / "+ update 2.0.1" / "+ DLC" off cached titles), forces a rescan
 //  // 11: archive/folder-name titles, loose skip reasons, ps1 entry names from disk; 10: cartridges/3DS in 7z/rar, PS1 content ids, Wii U archive keys, skip reasons; 2: serial matching + GBA catalog_id; 5: GB/GBC serials; 6: 3DS/Wii U/DS; 7: save_stem (short rom-cache names); 8: GB/GBC catalog titles; forces a rescan
 
 std::unordered_map<std::string, CacheRec> cache_load() {
