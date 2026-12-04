@@ -51,3 +51,55 @@ jobs:
 
       - name: Test (offline)
         run: ctest --test-dir build -C Release -LE "online|gui" --output-on-failure --timeout 300
+
+  # AddressSanitizer build of the offline console tests. Separate build dir and flags, so this can never
+  # disturb the plain Release build above.
+  # NON-BLOCKING FOR NOW: continue-on-error keeps a noisy first run from blocking releases.
+  # Once this job is green on main for a while, delete the continue-on-error line to make it blocking.
+  asan:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    continue-on-error: true   # flip to blocking (remove this line) once the first runs are green
+    env:
+      # Same silent env as the build-test job above.
+      RETROHUB_QA: "1"
+      SSB64_MUTE: "1"
+      RETRORUN_MUTE: "1"
+      N64RUN_MUTE: "1"
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Put MinGW on PATH (for sameboy_rb_libretro.dll)
+        shell: pwsh
+        run: |
+          $mingw = 'C:\msys64\mingw64\bin'
+          if (Test-Path "$mingw\gcc.exe") {
+            "$mingw" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+            & "$mingw\gcc.exe" --version | Select-Object -First 1
+          } else {
+            Write-Host "::warning::MinGW gcc not found at $mingw; sameboy_rb is skipped (its tests skip too)."
+          }
+
+      - name: Configure (ASan)
+        # MSVC ASan is incompatible with /RTC1 and /INCREMENTAL, and wants the Release runtime (/MD, which
+        # RelWithDebInfo already uses), so nothing extra to strip here -- just don't re-add them. /fsanitize=address
+        # goes into both CMAKE_CXX_FLAGS and the linker flags; /Zi keeps symbolized reports.
+        run: >
+          cmake -S . -B build-asan -A x64
+          -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          -DCMAKE_CXX_FLAGS="/fsanitize=address /Zi /Od /RTC-"
+          -DCMAKE_EXE_LINKER_FLAGS="/fsanitize=address /INCREMENTAL:NO"
+
+      # Build everything, exactly like the build-test job above (the GUI app is built too; acceptable).
+      # A hard-coded --target list was rejected in review: brittle, and it silently drifts when targets are
+      # renamed or added.
+      - name: Build (RelWithDebInfo, ASan)
+        run: cmake --build build-asan --config RelWithDebInfo --parallel 4
+
+      - name: Test (offline, ASan)
+        env:
+          # ASan must not kill the run on the first leak/error (tests that spawn children, etc.);
+          # reports still print.
+          ASAN_OPTIONS: "detect_leaks=0"
+        run: ctest --test-dir build-asan -C RelWithDebInfo -LE "online|gui" --output-on-failure --timeout 300

@@ -685,6 +685,9 @@ ws vault_w() {
 
 bool is_meta(const ws& rel) { return comp_count(rel) == 3 && lower(comp_at(rel, 2)) == L"meta.json"; }
 
+/* An incoming file smaller than this fraction of the file it replaces looks truncated (a half-synced cloud copy); the replaced one is backed up first. */
+constexpr double kTruncatedShrinkRatio = 0.5;
+
 /* Pick a _conflicts name that is free in all given roots. */
 ws conflict_rel(const ws& rel, const std::vector<ws>& roots) {
     ws base = L"_conflicts/" + rel + L"." + device_file_tag() + L"." + timestamp_tag();
@@ -914,10 +917,12 @@ SyncReport sync_folder(const std::string& sync_root_utf8, bool include_states) {
         const ws& lbase = local_wins ? root : vault;
 
         /* One side changed: it wins on its hash alone, as always. But when the file about to be overwritten is clearly NEWER than the
-         * incoming one (2 s = FAT granularity; an old version restored by a cloud client, a stale USB stick) or the incoming one is
-         * empty while the existing one is not (a half-written file), the overwritten copy is kept in _conflicts first. */
+         * incoming one (2 s = FAT granularity; an old version restored by a cloud client, a stale USB stick), the incoming one is
+         * empty while the existing one is not, or the incoming one is under kTruncatedShrinkRatio of the size of the file it replaces
+         * (a half-synced / truncated cloud copy), the overwritten copy is kept in _conflicts first. */
         const uint64_t kTwoSec = 20000000ULL;
-        bool suspicious = !conflict && ((lose.mtime > win.mtime && lose.mtime - win.mtime > kTwoSec) || (win.size == 0 && lose.size != 0));
+        bool suspicious = !conflict && ((lose.mtime > win.mtime && lose.mtime - win.mtime > kTwoSec) || (win.size == 0 && lose.size != 0) ||
+                                         (lose.size > 0 && (double)win.size < kTruncatedShrinkRatio * (double)lose.size));
         if ((conflict || suspicious) && !is_meta(el.rel)) {
             ws cr = conflict_rel(el.rel, {vault, root});
             uint64_t lm = lose.mtime;
@@ -935,7 +940,7 @@ SyncReport sync_folder(const std::string& sync_root_utf8, bool include_states) {
                                   " is newer and wins; other version kept as " + U(cr));
             else
                 rep.log.push_back("backup " + lrel(el) + ": the " + (local_wins ? "vault" : "sync folder") +
-                                  " copy changed but is older or empty compared to the one it replaces; the replaced version kept as " + U(cr));
+                                  " copy changed but is older, empty or much smaller (possibly truncated) compared to the one it replaces; the replaced version kept as " + U(cr));
         }
         if (copy_atomic(wbase + L"/" + win.rel, lbase + L"/" + win.rel, win.mtime)) {
             if (local_wins) { rep.pushed++; rep.log.push_back("push " + lrel(el)); }

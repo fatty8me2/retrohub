@@ -6,6 +6,7 @@
 #include "party_logic.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <set>
@@ -541,9 +542,19 @@ static void test_history() {
     CHECK(hubui::party::night_from_json(hubui::party::night_to_json(n), &back) && back.id == n.id && back.at == n.at && back.rows.size() == 3 &&
           back.rows[0].points == n.rows[0].points && back.games == n.games && back.rows[2].me);
     CHECK(!hubui::party::night_from_json("", &back) && !hubui::party::night_from_json("{\"id\":\"x\",\"at\":1}", &back));
-    fs::path d = fs::temp_directory_path() / "rh_party_test";
-    fs::remove_all(d);
-    fs::create_directories(d);
+    /* A unique scratch dir per run (steady-clock ticks + a counter, retried until create succeeds) so that
+       concurrent runs never delete each other's files; cleaned up at the end. */
+    fs::path d;
+    {
+        static unsigned counter = 0;
+        const auto ticks = std::chrono::steady_clock::now().time_since_epoch().count();
+        for (int attempt = 0; attempt < 1000; ++attempt) {
+            fs::path cand = fs::temp_directory_path() / ("rh_party_test_" + std::to_string(ticks) + "_" + std::to_string(counter++));
+            std::error_code ec;
+            if (fs::create_directories(cand, ec)) { d = cand; break; }
+        }
+        if (d.empty()) { std::printf("FAIL: could not create a unique scratch directory\n"); ++fails; return; }
+    }
     const std::string ud = (d / "user").u8string(), vd = (d / "vault").u8string();
     CHECK(hubui::party::save_night(n, ud, vd));
     CHECK(fs::exists(d / "user" / "party" / "K7M2QX-777.json") && fs::exists(d / "vault" / "_account" / "party" / "K7M2QX-777.json"));

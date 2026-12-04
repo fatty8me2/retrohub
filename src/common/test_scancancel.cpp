@@ -81,10 +81,43 @@ static int count_part_files(const fs::path& d) {
 }
 static double secs_since(std::chrono::steady_clock::time_point t) { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t).count(); }
 
-int main() {
-    fs::path root = fs::temp_directory_path() / ("scancancel_test_" + std::to_string(plat::current_pid()));
+/* A unique scratch dir per run (pid + clock ticks + attempt counter), created with create_directories and
+ * retried on collision. Never deletes a pre-existing directory it did not create; the caller removes this
+ * one dir at the end, and only if make_unique_dir reported success. */
+static fs::path make_unique_dir(const std::string& base, bool& created) {
+    created = false;
+    static std::atomic<unsigned> attempt{0};
+    const uint64_t ticks = (uint64_t)std::chrono::steady_clock::now().time_since_epoch().count();
     std::error_code ec;
-    fs::remove_all(root, ec);
+    for (unsigned i = 0; i < 100000; ++i) {
+        fs::path p = fs::temp_directory_path() / (base + "_" + std::to_string(plat::current_pid()) + "_" +
+                                                  std::to_string(ticks) + "_" + std::to_string(attempt.fetch_add(1) + i));
+        if (!fs::exists(p, ec)) {
+            if (fs::create_directories(p, ec) && !ec) { created = true; return p; }
+            ec.clear();
+        }
+    }
+    return {};
+}
+
+/* Poll until pred() holds or a deadline passes; returns pred() at the deadline. Used instead of fixed sleeps
+ * so the test is robust under CPU load without weakening any assertion. */
+template <class Pred>
+static bool wait_for(Pred pred, double seconds) {
+    auto t0 = std::chrono::steady_clock::now();
+    while (!pred()) {
+        if (secs_since(t0) >= seconds) return pred();
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    return true;
+}
+
+
+int main() {
+    bool dir_created = false;
+    fs::path root = make_unique_dir("scancancel_test", dir_created);
+    if (!dir_created) { std::printf("scancancel_test: could not create a unique scratch dir\n"); return 1; }
+    std::error_code ec;
     library_set_data_dir((root / "data").u8string());
     const fs::path lib = root / "lib";
     const fs::path cache_json = root / "data" / "library_cache.json";
@@ -121,11 +154,11 @@ int main() {
             finished = true;
         });
         auto t0 = std::chrono::steady_clock::now();
-        while (seen.load() < 50 && !finished.load() && secs_since(t0) < 60) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        wait_for([&] { return seen.load() >= 50 || finished.load(); }, 60.0);   // poll, don't sleep-and-hope
         const bool was_running = !finished.load() || cancelled_in_cb.load();
         scan_request_cancel();
         auto t1 = std::chrono::steady_clock::now();
-        while (!finished.load() && secs_since(t1) < 20) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        wait_for([&] { return finished.load(); }, 20.0);   // poll for the scan to finish, don't sleep-and-check
         const double wait = secs_since(t1);
         th.join();
         std::printf("   cancelled after %d files, returned in %.3f s (scan still running at cancel: %s)\n", seen.load(), wait, was_running ? "yes" : "no");
@@ -176,12 +209,14 @@ int main() {
         std::thread trimmer([&] {
             while (!scan_done.load()) { rom_cache_trim(1); if (rom_cache_busy()) saw_busy = true; std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
         });
+        /* the threads finish their in-flight call after scan_done is set, so join them all before asserting */
         scanner.join();
         clearer.join();
         trimmer.join();
         std::printf("   round %d: %zu games, %d clears ran beside the scan\n", round, r.size(), removers.load());
         CHECK(r.size() == 100);
         CHECK(count_part_files(root / "data" / "rom-cache") == 0);
+        wait_for([] { return !rom_cache_busy(); }, 10.0);   // poll for the last clear to release the cache
         CHECK(!rom_cache_busy());
     }
 
@@ -301,7 +336,7 @@ int main() {
     }
 
     library_set_data_dir("");
-    fs::remove_all(root, ec);
+    if (dir_created) fs::remove_all(root, ec);   // remove only the dir this run created
     if (g_fail) { std::printf("scancancel_test: %d FAILED\n", g_fail); return 1; }
     std::printf("scancancel_test: OK\n");
     return 0;

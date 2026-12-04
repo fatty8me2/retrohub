@@ -651,9 +651,13 @@ static int hub_main() {
                 set_notice("Pick a player name to join your friend's room. You will join right after.", 20.0);
             }
             std::string jc;
-            if (link_join.take(name_set, &jc)) {
-                fr_join_lobby(jc, "", "", "");
-                hub_surface();   // no-op while a game runs: the invite waits in the bell; nothing is shown or flashed
+            while (link_join.take(name_set, &jc)) {
+                /* link_join only ever carries retrohub:// links from outside the app (a second launch, macOS Apple Events); joins the
+                 * app starts itself (in-app buttons, friend invites) call fr_join_lobby directly and are untouched. A link join is
+                 * confirmed first: the toast asks "Join <code>?" and only the click joins; letting it time out joins nothing. */
+                if (join_needs_confirm(JoinOrigin::Link) && !hubnet::valid_room_code(jc)) { set_notice("That room code is not valid any more."); continue; }
+                push_toast_action(join_confirm_text(winutil::to_wide(jc)), COL_WARN, "Join", [jc]() { fr_join_lobby(jc, "", "", ""); }, JOIN_CONFIRM_SECS);
+                hub_surface();   // no-op while a game runs: the hub comes to the front so the question is seen; nothing joins yet
             }
             while (invite_srv.take_night(&w)) { if (!launch_blocked("game night link")) pending_night = U(w); }
             if (app_locked()) pending_night.clear();

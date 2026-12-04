@@ -131,6 +131,17 @@ static void parsing_tests() {
     check(invite_web_link(L"ABCDEF", L"<>").find(L'?') == std::wstring::npos, "unusable host name dropped");
 }
 
+/* Confirm-before-joining for link joins (invite.h): only a link from outside the app asks; buttons, invites and the app's own
+ * --join (JoinOrigin::InApp) go straight in. */
+static void join_confirm_tests() {
+    check(join_needs_confirm(JoinOrigin::Link) == true, "a retrohub:// link join needs confirmation");
+    check(join_needs_confirm(JoinOrigin::InApp) == false, "in-app / invite / --join self launches join immediately");
+    check(join_confirm_text(L"ABC123") == "Join ABC123? Click to confirm", "confirm text names the code");
+    check(join_confirm_text(L"") == "Join ? Click to confirm", "confirm text with an empty code");
+    check(join_confirm_text(winutil::to_wide("QW8R2T")) == "Join QW8R2T? Click to confirm", "confirm text keeps the code as given");
+    check(JOIN_CONFIRM_SECS > 0 && JOIN_CONFIRM_SECS <= 60, "the confirm toast times out within a minute (joining nothing)");
+}
+
 static void link_tests() {
     check(invite_web_link(L"abcdef") == L"https://smash-netplay.jumpcircuit.workers.dev/j/ABCDEF", "web invite link");
     check(invite_web_link(L"ABCDE0").empty(), "invalid code gives empty link");
@@ -268,6 +279,37 @@ static void night_tests() {
     check(invite_is_valid_night_id(L"u1@1700000000") && !invite_is_valid_night_id(L"") && !invite_is_valid_night_id(L"@"), "night id validator");
 }
 
+/* Injection guard: the Windows URL handler runs "exe" "%1", so a browser that fails to escape a quote in %1 can smuggle extra
+ * --play/--join/--invite flags in next to a retrohub:// URL. A URL argument (or "--url <value>") disables every flag form: only
+ * the URL forms are honoured then. Without a URL argument the plain flag forms keep working exactly as before. */
+static void url_injection_tests() {
+    std::wstring c, k, ac;
+    /* plain flag forms still work */
+    check(invite_parse_command_line(L"RetroHub.exe --join ABCDEF", &c) && c == L"ABCDEF", "injection: plain --join still works");
+    check(invite_parse_play(L"RetroHub.exe --play mario-kart_64.v1", &k) && k == L"mario-kart_64.v1", "injection: plain --play still works");
+    check(invite_parse_account_command_line(L"RetroHub.exe --invite k7qm-2xdt", &ac) && ac == L"K7QM-2XDT", "injection: plain --invite still works");
+    /* a URL argument next to smuggled flags: the URL wins, the flags are ignored */
+    check(invite_parse_command_line(L"RetroHub.exe retrohub://join/ABCDEF --join ZZZZZZ", &c) && c == L"ABCDEF",
+          "injection: --join next to a join url is ignored");
+    check(!invite_parse_play(L"RetroHub.exe retrohub://join/ABCDEF --play mario-kart_64.v1", &k),
+          "injection: --play next to a url argument is ignored");
+    check(!invite_parse_account_command_line(L"RetroHub.exe retrohub://join/ABCDEF --invite k7qm-2xdt", &ac),
+          "injection: --invite next to a url argument is ignored");
+    /* explicit --url <value>: the value is the URL entry, other flags are ignored */
+    check(invite_parse_command_line(L"RetroHub.exe --url retrohub://join/ABCDEF --join ZZZZZZ", &c) && c == L"ABCDEF",
+          "injection: --url value parses, --join ignored");
+    check(!invite_parse_play(L"RetroHub.exe --url retrohub://join/ABCDEF --play mario-kart_64.v1", &k),
+          "injection: --url disables --play too");
+    /* quoted exe path with spaces: argv[0] is skipped by the guard */
+    check(invite_parse_command_line(L"\"C:\\Program Files\\RetroHub.exe\" retrohub://join/ABCDEF --join ZZZZZZ", &c) && c == L"ABCDEF",
+          "injection: quoted exe path, url wins over --join");
+    /* a non-retrohub URL argument does NOT disable flag parsing */
+    check(invite_parse_play(L"RetroHub.exe http://evil --play mario-kart_64.v1", &k) && k == L"mario-kart_64.v1",
+          "injection: a non-retrohub url does not disable --play");
+    check(invite_parse_command_line(L"RetroHub.exe http://evil --join ABCDEF", &c) && c == L"ABCDEF",
+          "injection: a non-retrohub url does not disable --join");
+}
+
 static void play_tests() {
     std::wstring k;
     check(invite_parse_play(L"\"C:\\x\\RetroHub.exe\" --play n64-abc123", &k) && k == L"n64-abc123", "--play <key> parses");
@@ -291,9 +333,11 @@ int wmain(int argc, wchar_t** argv) {
     if (argc == 4 && std::wstring(argv[1]) == L"--sendplay") return invite_send_play(argv[2], argv[3], 3000) ? 0 : 1;
     if (argc == 3 && std::wstring(argv[1]) == L"--sendshow") return invite_send_show(argv[2], 3000) ? 0 : 1;
     parsing_tests();
+    url_injection_tests();
     play_tests();
     night_tests();
     link_tests();
+    join_confirm_tests();
     single_instance_tests();
     wait_primary_tests();
     std::printf("%s\n", g_fail ? "FAILED" : "all passed");
@@ -307,9 +351,11 @@ int main(int argc, char** argv) {
     if (argc == 4 && w[1] == L"--sendplay") return invite_send_play(w[2], w[3], 3000) ? 0 : 1;
     if (argc == 3 && w[1] == L"--sendshow") return invite_send_show(w[2], 3000) ? 0 : 1;
     parsing_tests();
+    url_injection_tests();
     play_tests();
     night_tests();
     link_tests();
+    join_confirm_tests();
     single_instance_tests();
     wait_primary_tests();
     std::printf("%s\n", g_fail ? "FAILED" : "all passed");

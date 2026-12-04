@@ -19,6 +19,19 @@
 
 /* Room-code alphabet matches the Worker's CODE_RE (server/cloudflare/src/index.js): 6 chars, no 0/1/I/O. */
 bool invite_is_valid_code(const std::wstring& code);
+
+/* ---- confirming a join before it starts ----
+ * Where a join came from decides whether the player is asked first. A join the app starts itself -- a button in the hub, a friend's
+ * invite, the `--join` the app passes to its own single-instance child -- joins right away (`InApp`). A join that arrived with a
+ * `retrohub://join/<code>` link from OUTSIDE the app (`Link`: a web page, a file manager, a saved protocol link) asks first:
+ * a stranger's page must not drop someone into a party without a word. Pure and testable; see test_invite.cpp. */
+enum class JoinOrigin { InApp, Link };
+/* Link joins wait for a confirm click; everything else joins immediately. */
+bool join_needs_confirm(JoinOrigin origin);
+/* The confirm toast for a link join: "Join ABC123? Click to confirm" (the code exactly as given). */
+std::string join_confirm_text(const std::wstring& code);   // UTF-8
+/* Seconds a link join waits for its confirm click; when the toast goes away without one, nothing is joined. */
+constexpr double JOIN_CONFIRM_SECS = 30.0;
 std::wstring invite_normalize_code(const std::wstring& raw);   // trims and upper-cases
 
 /* retrohub://join/<CODE> (scheme case-insensitive, one optional trailing '/'). */
@@ -52,6 +65,7 @@ std::wstring invite_host_query(const std::wstring& host_name);
 /* Puts text on the clipboard. Returns false on failure. */
 bool invite_copy_text(const std::wstring& text);
 
+// TODO(windows): register --url "%1" in shell_integration once verified on Windows
 /* Registry command for the protocol handler: "<exe>" "%1". */
 std::wstring invite_protocol_command(const std::wstring& exe);
 
