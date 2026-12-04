@@ -1073,6 +1073,14 @@ void gameinfo_case_info(const hub::GameEntry& e, const std::string& catalog_titl
 void gameinfo_prefetch(const hub::GameEntry& e, bool urgent);
 /* Bumped every time an online lookup result lands; a view that shows descriptions re-reads them when this changes. */
 uint64_t gameinfo_generation();
+/* The lead image of the game's Wikipedia article (box art or key art; https, raster only: .jpg/.jpeg/.png/.webp, never an SVG logo;
+ * Wikipedia serves these from upload.wikimedia.org, but the host is not checked), for the game page. UI THREAD ONLY (it shares the
+ * details window's state, unlocked). Never blocks and never touches the disk itself: a game this session already looked up answers from
+ * memory; otherwise the worker thread reads its cached record (once per game per session) and this returns "" until it has, then
+ * gameinfo_generation() ticks. A game with no cached record, or a stale one, gets
+ * the normal lookup queued (online only, as for the player looking at it). "" also for mods / ROM hacks and when the article has no
+ * usable image. Fetching the picture itself is the caller's job. */
+std::string gameinfo_image_url(const hub::GameEntry& e);
 void stats_ui_card();                                       // Home: "Your stats"
 void cloud_ui_saves_page();  // Saves page: account status, quota, per-game rows, history
 void cloud_ui_shot_init();   // HUB_SHOT_CLOUD_* seeds (screenshots only, no network)

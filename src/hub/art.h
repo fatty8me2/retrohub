@@ -10,7 +10,9 @@
  *                        else draw the gradient placeholder (a fetch is queued automatically). */
 
 #include <cstdint>
+#include <functional>
 #include <string>
+#include <vector>
 
 struct SDL_Renderer;
 struct SDL_Texture;
@@ -63,6 +65,27 @@ std::string catalog_id_for(const std::string& system_short, const std::string& t
 /* The No-Intro name already cached for a game key (names.json), "" if none. Cheap: never loads a DAT or touches the network. */
 std::string cached_name(const std::string& key);
 
+/* ---- the game page's background art ("backdrop") ----
+ * The game's in-game screenshot (Kind::Snap), else its title screen (Kind::Title), else its box art (every Boxart source, the fallback
+ * URL below included), turned ON THE ART WORKER into a small, softly blurred copy (at most kBackdropMax px a side) that the page draws
+ * stretched with linear filtering: nothing is blurred per frame and the UI thread only uploads the small result. nullptr while it is
+ * being made, when the game has no art at all, or while "Download cover art" is off. queue = false: only look (a slot that is ready is
+ * returned), never start a job (the desk cursor is still moving, a game runs). boxart = false: never from the box art (the player gave
+ * the game a cover of their own; only a screenshot / title screen then). *from = the art it was made from. */
+constexpr int kBackdropMax = 192;
+SDL_Texture* backdrop(const hub::GameEntry& game, int* w, int* h, Kind* from = nullptr, bool queue = true, bool boxart = true);
+
+/* ---- last-resort box art from a URL ----
+ * Called on the UI thread for a game whose every normal Boxart source missed (libretro-thumbnails, GameTDB, a Switch package icon), when
+ * a get() / get_ghost() / backdrop() call sees that slot again. It returns an https URL of a PNG / JPEG image for the game, or "" when it
+ * has none (yet). "" is never remembered: the provider is asked again on a later call (after 1 s, then 2, 4 ... up to 60 s), so one
+ * whose own lookup is still running can answer later. The art worker downloads the URL (the same queue and politeness gate as every
+ * other cover, at most 8 MB, Content-Type image/png or image/jpeg only, https only: see detail::fallback_url_ok) and caches the image as
+ * <cache>/<system>/boxart/url_<hash>.png; a URL that is not found or not an image is remembered as a miss for that URL only (and not
+ * fetched again while the provider keeps giving it). Pass an empty function to turn it off. UI thread only (set and called there). */
+using UrlProvider = std::function<std::string(const hub::GameEntry&)>;
+void set_fallback_url_provider(UrlProvider provider);
+
 /* Average saturated colour of a texture returned by get() (packed r|g<<8|b<<16|255<<24), 0 if unknown / greyscale. */
 uint32_t average_color(SDL_Texture* tex);
 
@@ -105,6 +128,19 @@ bool fetch_decode_cached(const std::string& system_short, const std::string& noi
                          int* w, int* h, std::string* err, std::string* png_path);
 /* How many fetches the no-network mode has refused so far (a test asserts "would have downloaded"). */
 int offline_refused_count();
+/* The backdrop recipe (pure): an RGBA image -> an opaque copy at most max_side px a side (area-averaged, transparent parts filled with
+ * the picture's mean colour), blurred with `passes` box blurs of `radius` px (about a Gaussian). False for an empty image. */
+bool make_backdrop(const unsigned char* rgba, int w, int h, int max_side, int radius, int passes, std::vector<unsigned char>* out,
+                   int* ow, int* oh);
+/* A fallback art URL the worker may fetch: https only, at most 2048 bytes, a host name (letters, digits, dots, dashes; not an IP
+ * address, not localhost), optional port, no user info, no spaces or control characters. */
+bool fallback_url_ok(const std::string& url);
+/* A Content-Type the fallback download accepts (image/png, image/jpeg; parameters and case ignored). */
+bool image_content_type_ok(const std::string& content_type);
+/* The art name a fallback URL is cached under: "url:" + 16 hex digits of its FNV-1a hash (the file is url_<hex>.png). */
+std::string url_art_name(const std::string& url);
+/* Fetch (or read from the cache) a fallback URL's image for a game of that system, synchronously (tests, the headless tool). */
+bool fetch_url(const std::string& system_short, const std::string& url, int* w, int* h, std::string* err, std::string* png_path);
 } // namespace detail
 
 } // namespace hubart

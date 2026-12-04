@@ -1,6 +1,8 @@
 /* Records test fixtures for game info: gameinfo_record <outdir> "<sys>|<title>[|<alt title>]" ...
  * Runs resolve_online() against the LIVE Wikidata/Wikipedia APIs (the only live-network tool; never run by tests or ctest) and saves every
- * response as <outdir>/<fnv1a64(url)>.json (or .404). Wikidata entity responses are pruned to the claims the parser reads, so fixtures stay small. */
+ * response as <outdir>/<fnv1a64(url)>.json (or .404). Wikidata entity responses are pruned to the claims the parser reads, and article
+ * wikitext to its {{Video game reviews}} templates (verbatim, comments and refs kept), so fixtures stay small. Record into an empty
+ * folder and copy what a test needs: re-recording over testdata/gameinfo would replace the answers older tests were written against. */
 #include "gameinfo.h"
 #include "gameinfo_net.h"
 #include "json.h"
@@ -10,7 +12,36 @@
 #include <set>
 #include <string>
 
+static json::Value* member(json::Value& v, const char* k) {
+    for (auto& m : v.o) if (m.first == k) return &m.second;
+    return nullptr;
+}
+
+/* query.pages[].revisions[].slots.main.content -> only the review templates of the page (joined by a blank line) */
+static std::string prune_wikitext(const std::string& body) {
+    json::Value v;
+    if (!json::parse(body, &v)) return body;
+    json::Value* q = member(v, "query");
+    json::Value* pages = q ? member(*q, "pages") : nullptr;
+    if (!pages || !pages->is_array()) return body;
+    for (auto& pg : pages->a) {
+        json::Value* revs = member(pg, "revisions");
+        if (!revs || !revs->is_array()) continue;
+        for (auto& r : revs->a) {
+            json::Value* slots = member(r, "slots");
+            json::Value* main = slots ? member(*slots, "main") : nullptr;
+            json::Value* content = main ? member(*main, "content") : nullptr;
+            if (!content || !content->is_string()) continue;
+            std::string kept;
+            for (const std::string& t : gameinfo::review_templates(content->s)) kept += (kept.empty() ? "" : "\n\n") + t;
+            content->s = kept;
+        }
+    }
+    return json::stringify(v);
+}
+
 static std::string prune(const std::string& url, const std::string& body) {
+    if (url.find("prop=revisions") != std::string::npos) return prune_wikitext(body);
     if (url.find("wbgetentities") == std::string::npos || url.find("claims") == std::string::npos) return body;
     json::Value v;
     if (!json::parse(body, &v)) return body;
@@ -52,9 +83,11 @@ int main(int argc, char** argv) {
         q.system = p[0]; q.title = p[1]; q.alt_title = p[2];
         gameinfo::Online o;
         auto r = gameinfo::resolve_online(q, f, &o);
-        std::printf("%s: %s qid=%s label=%s ratings=%zu esrb=%s pegi=%s dev=%s desc=%.60s\n", a.c_str(),
+        std::printf("%s: %s qid=%s label=%s ratings=%zu esrb=%s pegi=%s dev=%s year=%d image=%s desc=%.60s\n", a.c_str(),
                     r == gameinfo::ResolveResult::Ok ? "OK" : r == gameinfo::ResolveResult::NotFound ? "NOT FOUND" : "NETWORK ERROR",
-                    o.qid.c_str(), o.label.c_str(), o.ratings.size(), o.esrb.c_str(), o.pegi.c_str(), o.developer.c_str(), o.description.c_str());
+                    o.qid.c_str(), o.label.c_str(), o.ratings.size(), o.esrb.c_str(), o.pegi.c_str(), o.developer.c_str(), o.year,
+                    o.image_url.c_str(), o.description.c_str());
+        for (const auto& rt : o.ratings) std::printf("    %s: %s\n", rt.source.c_str(), rt.text.c_str());
     }
     return 0;
 }

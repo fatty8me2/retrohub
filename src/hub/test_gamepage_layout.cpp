@@ -1,4 +1,5 @@
 #include "game_page_layout.h"
+#include "score_logic.h"
 
 #include <cmath>
 #include <cstdio>
@@ -169,6 +170,61 @@ int main() {
         const HeaderPlan p = plan_header(h);
         CHECK(p.tier == Tier::Mini && p.play_icon && p.beside && !p.facts);   // one header line
         CHECK(near(p.tabs_h, 3.25f * 8.f) && near(p.body_gap, 0.5f * 8.f) && near(p.pad, 1.25f * 8.f) && p.help_lines_max == 1);   // a little less air
+    }
+
+    /* ---- backdrop: the art fills the band without stretching, the scrim fades it into the page ---- */
+    {
+        Uv a = backdrop_uv(640.f, 480.f, 1000.f, 250.f, 0.45f);   // a 4:3 screenshot in a 4:1 band: a horizontal slice around 45 %
+        CHECK(near(a.u0, 0.f) && near(a.u1, 1.f) && near(a.v1 - a.v0, 0.3333f) && near((a.v0 + a.v1) * 0.5f, 0.45f));
+        Uv t = backdrop_uv(100.f, 140.f, 1000.f, 250.f, 0.f);     // a tall box cover, top slice: starts at its top edge
+        CHECK(near(t.v0, 0.f) && near(t.v1, (100.f / 140.f) / 4.f));
+        Uv b = backdrop_uv(100.f, 140.f, 1000.f, 250.f, 1.f);     // bottom slice: ends at the bottom edge
+        CHECK(near(b.v1, 1.f));
+        Uv w = backdrop_uv(1600.f, 200.f, 1000.f, 250.f, 0.5f);   // wider than the band: a centred vertical slice
+        CHECK(near(w.v0, 0.f) && near(w.v1, 1.f) && near(w.u1 - w.u0, 0.5f) && near(w.u0, 0.25f));
+        Uv z = backdrop_uv(0.f, 10.f, 100.f, 10.f, 0.5f);         // nothing to crop
+        CHECK(near(z.u0, 0.f) && near(z.v1, 1.f));
+        const BackdropLook dark = backdrop_look(false), light = backdrop_look(true);
+        CHECK(dark.art_bright < 1.f && near(light.art_bright, 1.f));    // dark themes darken the art, light ones wash it out
+        CHECK(light.scrim_top > dark.scrim_top);
+        CHECK(near(backdrop_scrim_at(dark, 0.f), dark.scrim_top) && near(backdrop_scrim_at(dark, dark.mid_t), dark.scrim_mid) && near(backdrop_scrim_at(dark, 1.f), 1.f));
+        CHECK(near(backdrop_scrim_at(dark, -1.f), dark.scrim_top) && near(backdrop_scrim_at(dark, 2.f), 1.f));
+        float prev = 0.f;
+        bool rising = true;
+        for (int i = 0; i <= 20; ++i) { const float s = backdrop_scrim_at(light, (float)i / 20.f); rising = rising && s >= prev; prev = s; }
+        CHECK(rising);
+        for (const BackdropLook& l : {dark, light}) {   // the two scrim layers: the first stays within 0..1, no step at mid_t
+            CHECK(backdrop_scrim_end_a(l) > l.scrim_mid && backdrop_scrim_end_a(l) <= 1.f);
+            CHECK(std::fabs(backdrop_scrim_at(l, l.mid_t - 0.001f) - backdrop_scrim_at(l, l.mid_t + 0.001f)) < 0.01f);
+        }
+        CHECK(!is_light_color(0xFF2A1F1Au) && is_light_color(0xFFF4F2F0u) && !is_light_color(0xFF000000u) && is_light_color(0xFFFFFFFFu));
+    }
+
+    /* ---- review scores: a 0-100 value for the badge colour (the badge shows the original text) ---- */
+    {
+        using namespace hubui::score;
+        auto n = [](const char* l, const char* t) { return normalize(l, t); };
+        CHECK(near(n("Metacritic", "92/100"), 92.f) && near(n("Metacritic", "92"), 92.f) && near(n("OpenCritic", "90"), 90.f));
+        CHECK(near(n("IGN", "9.5/10"), 95.f) && near(n("IGN", "9.5"), 95.f) && near(n("GameSpot", "9,5/10"), 95.f));
+        CHECK(near(n("Famitsu", "37/40"), 92.5f) && near(n("Famitsu", "37"), 92.5f) && near(n("Famitsu", "9/9/10/9"), 92.5f));
+        CHECK(near(n("Edge", "8/10"), 80.f) && near(n("Edge", "8"), 80.f));
+        CHECK(near(n("AllGame", "4.5/5"), 90.f) && near(n("AllGame", "4/5 stars"), 80.f) && near(n("Common Sense", "3 stars"), 60.f));
+        CHECK(near(n("GameRankings", "91.5%"), 91.5f) && near(n("Nintendo Power", "8.5 out of 10"), 85.f));
+        CHECK(near(n("1UP.com", "A-"), 90.f) && near(n("EGM", "B+"), 87.f) && near(n("GamesRadar", "C"), 73.f) && near(n("X", "F"), 40.f) && near(n("X", "A+"), 97.f));
+        CHECK(near(n("1UP.com", "A\xE2\x88\x92"), 90.f));   // U+2212 minus, as Wikipedia writes it
+        CHECK(near(n("Metacritic", "PS2: 85/100"), 85.f) && near(n("GameSpot", "X360 9/10"), 90.f) && near(n("IGN", "3DS 8/10"), 80.f));   // a console's name is not the score
+        CHECK(near(n("Metacritic", "92/100 (PC)"), 92.f));
+        CHECK(n("IGN", "") < 0.f && n("IGN", "N/A") < 0.f && n("X", "Excellent") < 0.f && n("X", "Average") < 0.f && n("X", "5/0") < 0.f && n("X", "250") < 0.f);
+        CHECK(near(n("X", "120/100"), 100.f));   // clamped
+        CHECK(band(92.f) == Band::High && band(75.f) == Band::High && band(74.9f) == Band::Mid && band(50.f) == Band::Mid && band(49.f) == Band::Low && band(-1.f) == Band::None);
+        CHECK(letter_grade("B") > 80.f && letter_grade("8") < 0.f && letter_grade("E") < 0.f);
+        auto sp = parse_spec("Metacritic=92/100;OpenCritic=90; IGN = 9.5/10 ;bad;=7;Edge=;Famitsu=37/40");
+        CHECK(sp.size() == 4 && sp[0].first == "Metacritic" && sp[0].second == "92/100" && sp[2].first == "IGN" && sp[2].second == "9.5/10" && sp[3].first == "Famitsu");
+        CHECK(parse_spec("").empty());
+        auto rows = wrap_rows({100.f, 100.f, 100.f, 300.f}, 10.f, 320.f);   // 100+10+100+10+100 = 320 fits; 300 wraps
+        CHECK(rows.size() == 4 && rows[0] == 0 && rows[2] == 0 && rows[3] == 1);
+        auto lone = wrap_rows({500.f, 50.f}, 10.f, 320.f);                  // too wide for any row: a row of its own
+        CHECK(lone[0] == 0 && lone[1] == 1);
     }
 
     if (fails) { std::printf("%d failure(s)\n", fails); return 1; }

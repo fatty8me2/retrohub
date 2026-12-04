@@ -8,7 +8,9 @@
 #include "gametdb.h"
 #include "netgate.h"
 
+#include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <chrono>
 #include <cstring>
 #include <ctime>
@@ -645,6 +647,78 @@ Play as Mario &lt;or&gt; Luigi</synopsis>
         const int r2 = hubart::detail::offline_refused_count();
         CHECK(hubart::detail::fetch_decode_cached("n64", "Cached Offline Game", hubart::Kind::Boxart, &w, &h, &err, nullptr) && w == 1 && h == 1);
         CHECK(hubart::detail::offline_refused_count() == r2);   // no download attempted
+        fs::remove_all(dir, ec);
+    }
+    {   // the game page's backdrop recipe (made on the art worker)
+        std::vector<unsigned char> img((size_t)400 * 300 * 4), out;
+        for (int y = 0; y < 300; ++y)
+            for (int x = 0; x < 400; ++x) {   // a fine black / white checkerboard
+                unsigned char* p = &img[((size_t)y * 400 + x) * 4];
+                p[0] = p[1] = p[2] = ((x / 4) + (y / 4)) % 2 == 0 ? 255 : 0;
+                p[3] = 255;
+            }
+        int ow = 0, oh = 0;
+        CHECK(hubart::detail::make_backdrop(img.data(), 400, 300, hubart::kBackdropMax, 3, 3, &out, &ow, &oh));
+        CHECK(ow == 192 && oh == 144 && out.size() == (size_t)192 * 144 * 4);
+        int mn = 255, mx = 0;
+        bool opaque = true;
+        for (size_t i = 0; i < out.size(); i += 4) { mn = std::min<int>(mn, out[i]); mx = std::max<int>(mx, out[i]); opaque = opaque && out[i + 3] == 255; }
+        CHECK(opaque && mn > 100 && mx < 160);   // smoothed to about mid grey: no hard edge is left
+        std::vector<unsigned char> half((size_t)64 * 64 * 4, 0);   // left half one colour, right half see-through
+        for (int y = 0; y < 64; ++y)
+            for (int x = 0; x < 32; ++x) { unsigned char* p = &half[((size_t)y * 64 + x) * 4]; p[0] = 200; p[1] = 40; p[2] = 90; p[3] = 255; }
+        CHECK(hubart::detail::make_backdrop(half.data(), 64, 64, hubart::kBackdropMax, 3, 3, &out, &ow, &oh) && ow == 64 && oh == 64);
+        bool flat = true;   // the see-through part shows the picture's mean colour: one flat colour, opaque
+        for (size_t i = 0; i < out.size(); i += 4) flat = flat && std::abs(out[i] - 200) <= 1 && std::abs(out[i + 1] - 40) <= 1 && std::abs(out[i + 2] - 90) <= 1 && out[i + 3] == 255;
+        CHECK(flat);
+        std::vector<unsigned char> clear((size_t)16 * 16 * 4, 0);
+        CHECK(!hubart::detail::make_backdrop(clear.data(), 16, 16, hubart::kBackdropMax, 3, 3, &out, &ow, &oh));   // nothing visible
+        CHECK(!hubart::detail::make_backdrop(nullptr, 0, 0, hubart::kBackdropMax, 3, 3, &out, &ow, &oh));
+        std::vector<unsigned char> tall((size_t)360 * 512 * 4, 255);   // a box cover keeps its shape: 360x512 -> 135x192
+        CHECK(hubart::detail::make_backdrop(tall.data(), 360, 512, hubart::kBackdropMax, 3, 3, &out, &ow, &oh) && ow == 135 && oh == 192);
+        std::vector<unsigned char> tiny((size_t)8 * 6 * 4, 128);   // smaller than the cap: kept at its size
+        CHECK(hubart::detail::make_backdrop(tiny.data(), 8, 6, hubart::kBackdropMax, 3, 3, &out, &ow, &oh) && ow == 8 && oh == 6);
+    }
+    {   // the last-resort box art URL (set_fallback_url_provider): what the worker may fetch, and its cache
+        using hubart::detail::fallback_url_ok;
+        using hubart::detail::image_content_type_ok;
+        CHECK(fallback_url_ok("https://upload.wikimedia.org/wikipedia/en/4/46/Grand_Theft_Auto_VI.png"));
+        CHECK(fallback_url_ok("HTTPS://upload.wikimedia.org/x.jpg"));
+        CHECK(fallback_url_ok("https://example.com:8443/a/b.png?x=1#y"));
+        CHECK(fallback_url_ok("https://upload.wikimedia.org/wikipedia/en/thumb/a/a5/Pok%C3%A9mon_Pokopia.jpg/250px-Pok%C3%A9mon_Pokopia.jpg"));
+        CHECK(!fallback_url_ok("http://upload.wikimedia.org/x.png"));         // https only
+        CHECK(!fallback_url_ok("file:///C:/Windows/win.ini"));
+        CHECK(!fallback_url_ok("https://user:pw@example.com/x.png"));        // no user info
+        CHECK(!fallback_url_ok("https://127.0.0.1/x.png"));                  // a name, not an address
+        CHECK(!fallback_url_ok("https://[::1]/x.png"));
+        CHECK(!fallback_url_ok("https://localhost/x.png"));
+        CHECK(!fallback_url_ok("https://a.localhost/x.png"));
+        CHECK(!fallback_url_ok("https://example.com/a b.png"));              // no spaces or control characters
+        CHECK(!fallback_url_ok("https://example.com/a\nb.png"));
+        CHECK(!fallback_url_ok("https://example.com:/x.png"));
+        CHECK(!fallback_url_ok("https://example.com:123456/x.png"));
+        CHECK(!fallback_url_ok("https://.example.com/x.png"));
+        CHECK(!fallback_url_ok("https://examplecom/x.png"));
+        CHECK(!fallback_url_ok("https:///x.png"));
+        CHECK(!fallback_url_ok(""));
+        CHECK(!fallback_url_ok("https://example.com/" + std::string(2100, 'a')));
+        CHECK(image_content_type_ok("image/png") && image_content_type_ok("image/jpeg") && image_content_type_ok("Image/JPEG; charset=binary") && image_content_type_ok(" image/jpg "));
+        CHECK(!image_content_type_ok("text/html; charset=utf-8") && !image_content_type_ok("image/svg+xml") && !image_content_type_ok("image/webp") && !image_content_type_ok(""));
+        const std::string u1 = "https://upload.wikimedia.org/wikipedia/en/x/xx/Test_Cover.png", u2 = u1 + "?2";
+        const std::string n1 = hubart::detail::url_art_name(u1);
+        CHECK(n1.size() == 20 && n1.compare(0, 4, "url:") == 0 && n1 == hubart::detail::url_art_name(u1) && n1 != hubart::detail::url_art_name(u2));
+        // a cached image is used as it is, without the network; a refused URL never reaches it
+        const std::string dir = (fs::temp_directory_path() / "hub_art_test_url").string();
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+        fs::create_directories(fs::path(dir) / "xbox" / "boxart", ec);
+        hubart::detail::init_headless(dir + "/");
+        const unsigned char png1[] = {0x89,0x50,0x4E,0x47,0x0D,0x0A,0x1A,0x0A,0x00,0x00,0x00,0x0D,0x49,0x48,0x44,0x52,0x00,0x00,0x00,0x01,0x00,0x00,0x00,0x01,0x08,0x06,0x00,0x00,0x00,0x1F,0x15,0xC4,0x89,0x00,0x00,0x00,0x0D,0x49,0x44,0x41,0x54,0x78,0x9C,0x63,0xF8,0xCF,0xC0,0xF0,0x1F,0x00,0x05,0x00,0x01,0xFF,0x89,0x99,0x3D,0x1D,0x00,0x00,0x00,0x00,0x49,0x45,0x4E,0x44,0xAE,0x42,0x60,0x82};
+        { std::ofstream f(fs::path(dir) / "xbox" / "boxart" / ("url_" + n1.substr(4) + ".png"), std::ios::binary); f.write((const char*)png1, sizeof png1); }
+        int w = 0, h = 0;
+        std::string err, path;
+        CHECK(hubart::detail::fetch_url("xbox", u1, &w, &h, &err, &path) && w == 1 && h == 1 && path.find("url_" + n1.substr(4)) != std::string::npos);
+        CHECK(!hubart::detail::fetch_url("xbox", "http://upload.wikimedia.org/x.png", &w, &h, &err, nullptr) && err == "bad url");
         fs::remove_all(dir, ec);
     }
     {   // audit rows
