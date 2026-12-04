@@ -1,5 +1,8 @@
 #include "xbox_game.h"
 
+/* Xbox Series repacks are Windows installers (their setup.exe needs Windows), so everything below only works there. */
+#ifdef _WIN32
+
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -118,3 +121,19 @@ void xbox_tick() {
         } else ++it;
     }
 }
+
+#else  // !_WIN32: macOS/Linux stubs — Xbox Series repacks are Windows installers, so there is nothing to launch here.
+
+#include "app.h"
+
+bool is_xbox(const hub::GameEntry& e) { return e.system == hub::System::Xbox; }
+
+std::string xbox_play_label(const hub::GameEntry&) { return "Windows only"; }
+
+bool xbox_can_press(const hub::GameEntry&) { return false; }
+
+void xbox_play(const hub::GameEntry&) { set_notice("Xbox Series games need Windows.", 10.0); }
+
+void xbox_tick() {}
+
+#endif
