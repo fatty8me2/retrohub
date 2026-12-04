@@ -311,6 +311,7 @@ bool gameinfo_ui_section_query_held(const Query& q, const std::string& id, int p
     std::string age = gameinfo::age_badge(m, o);
     auto chips = gameinfo::rating_chips(m, o);
     if (part == 1) { age.clear(); chips.clear(); }
+    if (part == 2) chips.clear();   // the game page shows the review scores in its own row at the top of About (gameinfo_ui_ratings)
     if (!age.empty() || !chips.empty()) {
         ImGui::Dummy(ImVec2(0, sp(0.75f)));
         ImVec2 p0 = ImGui::GetCursorScreenPos();
@@ -520,4 +521,40 @@ void gameinfo_ui_shot_lib() {
         if (bar == std::string::npos) break;
         pos = bar + 1;
     }
+}
+
+/* ---------- the game page's score row and description fallback (game_page.cpp) ---------- */
+
+/* The review scores the game page shows in its row at the top of About (gameinfo::rating_chips: Wikipedia / Wikidata, plus the offline
+ * Famitsu / Edge numbers), at most `max`. Reads no file: the page's description section loads the game's cached record (when pagecache
+ * allows it); until then the offline metadata alone. */
+bool gameinfo_ui_ratings(const hub::GameEntry& e, const std::string& catalog_title, size_t max, std::vector<gameinfo::Chip>* out) {
+    out->clear();
+    Query q;
+    if (is_mod_entry(e) || !query_for(e, catalog_title, &q)) return false;
+    auto it = g_slots.find(gameinfo::cache_name(q));
+    if (it != g_slots.end()) *out = gameinfo::rating_chips(it->second.meta, it->second.on, max);
+    else *out = gameinfo::rating_chips(gameinfo::shared_db(hub::exe_dir() + "data/").lookup(q), Online(), max);
+    return !out->empty();
+}
+
+/* The factual line the game page shows when it has no description (none found, offline, the desk cursor still moving): the metadata's
+ * generated_description ("A 2006 action-adventure game for the Nintendo GameCube by Nintendo."); a mod / ROM hack says what it is. A
+ * console the metadata layer has no name for gets the library's own console name. Reads no file. */
+std::string gameinfo_ui_fallback_line(const hub::GameEntry& e, const std::string& catalog_title) {
+    Query q;
+    if (!query_for(e, catalog_title, &q)) return "";
+    std::string t;
+    if (is_mod_entry(e)) t = gameinfo::generated_description(q, Meta(), Online(), e.nx2, hack_base_title(e));
+    else {
+        auto it = g_slots.find(gameinfo::cache_name(q));
+        if (it != g_slots.end()) t = gameinfo::generated_description(q, it->second.meta, it->second.on, e.nx2);
+        else t = gameinfo::generated_description(q, gameinfo::shared_db(hub::exe_dir() + "data/").lookup(q), Online(), e.nx2);
+    }
+    if (gameinfo::system_display_name(q.system, e.nx2) == q.system) {   // "for the xbox" -> "for the Xbox Series"
+        const std::string raw = "the " + q.system, nice = std::string("the ") + hub::console_name(e);
+        const size_t p = t.find(raw);
+        if (p != std::string::npos && nice.size() > 4) t.replace(p, raw.size(), nice);
+    }
+    return t;
 }

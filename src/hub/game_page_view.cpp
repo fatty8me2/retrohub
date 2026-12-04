@@ -1,6 +1,7 @@
 /* The game page layout (see game_page.h): ONE arrangement of the gamepage:: pieces inside a ui::sheet, for both hosts (the full-window
  * page over the hub and the Library desk's pane). Sizing rules: game_page_layout.h. */
 #include "app.h"
+#include "art.h"
 #include "game_page.h"
 #include "game_page_layout.h"
 #include "hack_ui.h"
@@ -96,8 +97,82 @@ struct Frame {
     bool gone = false;
     ui::SheetOpts so;
     float top_inset = 0.f;   // the desk pane: room above the header for the focused Play button's glow (game_page_layout.h)
+    float tabs_top = 0.f;    // where the tab bar starts (screen y): the backdrop has faded out by there
     Frame(View& v_, HostKind h, ImVec2 s, bool* o) : v(v_), host(h), hm(hubui::gp::host_metrics(h == HostKind::Pane)), size(s), open(o) {}
 };
+
+/* The game's soft background art behind the header, like a Steam / Apple TV / Playnite game page: hubart::backdrop (its in-game screenshot,
+ * title screen or box art as a small copy blurred on the art worker), drawn stretched (linear filtering), toned down and faded into the
+ * sheet's own background by the tab bar so the header text stays readable in every theme (game_page_layout.h backdrop_look). A game with
+ * no art at all gets a soft wash of its tile colours. The desk pane only asks for it once its cursor has settled (pagecache::may_read):
+ * racing through the list starts no work, and a game whose backdrop is ready shows it at once. Drawn under the header (draw_view). */
+void draw_backdrop(Frame& F) {
+    Ctx& c = *F.ctx;
+    View& v = F.v;
+    ImGuiWindow* win = ImGui::GetCurrentWindow();
+    ImDrawList* dl = win->DrawList;
+    const ImVec2 b0 = win->Pos;
+    const ImVec2 b1(win->Pos.x + win->Size.x, std::min(win->Pos.y + win->Size.y, F.tabs_top));
+    if (b1.y - b0.y < sp(4.f) || b1.x - b0.x < sp(8.f)) return;
+    const ImU32 bg = F.so.bg ? F.so.bg : (F.host == HostKind::Pane ? ui::PANEL : ui::BG);   // the sheet's own background (ui_sheet.h)
+    const hubui::gp::BackdropLook look = hubui::gp::backdrop_look(hubui::gp::is_light_color(bg));
+    const float rad = win->WindowRounding;
+
+    const hub::GameEntry* ge = &c.e;   // art matching sees the scanned name, not the player's rename (tiles.cpp art_for_entry)
+    hub::GameEntry orig;
+    if (custom_is_renamed(c.e.key)) { orig = c.e; orig.title = custom_original_title(c.e); ge = &orig; }
+    SDL_Texture* own = nullptr;
+    int ow = 0, oh = 0;
+    const bool own_cover = custom_cover(c.e.key, &own, &ow, &oh);   // the player's own cover: never the (replaced) box art behind it
+    int tw = 0, th = 0;
+    hubart::Kind from = hubart::Kind::Boxart;
+    SDL_Texture* tex = hubart::backdrop(*ge, &tw, &th, &from, pagecache::may_read(), !own_cover);
+    if (v.bd_key != c.e.key) { v.bd_key = c.e.key; v.bd_alpha = tex ? 1.f : 0.f; }   // ready already (seen before): no fade
+    if (tex) ui::anim(v.bd_alpha, 1.f, 6.f);
+    else v.bd_alpha = 0.f;
+
+    dl->PushClipRect(b0, ImVec2(b1.x, win->Pos.y + win->Size.y), false);   // the whole sheet's width, its padding included
+    bool drew = false;
+    if (tex && v.bd_alpha > 0.004f) {
+        const hubui::gp::Uv uv = hubui::gp::backdrop_uv((float)tw, (float)th, b1.x - b0.x, b1.y - b0.y, from == hubart::Kind::Boxart ? 0.3f : 0.45f);
+        const int br = (int)(255.f * look.art_bright + 0.5f);
+        const ImU32 tint = IM_COL32(br, br, br, (int)(255.f * std::min(1.f, v.bd_alpha) + 0.5f));
+        /* plain quads (every renderer, the software one of the screenshot runs too, samples those with linear filtering, and they meet
+         * without a seam) plus the two rounded top corners as small pieces of their own */
+        const float r = std::max(0.f, std::min(rad, std::min((b1.x - b0.x) * 0.5f, b1.y - b0.y)));
+        auto uv_at = [&](float x, float y) {
+            return ImVec2(uv.u0 + (uv.u1 - uv.u0) * ((x - b0.x) / (b1.x - b0.x)), uv.v0 + (uv.v1 - uv.v0) * ((y - b0.y) / (b1.y - b0.y)));
+        };
+        auto piece = [&](ImVec2 p, ImVec2 q, ImDrawFlags corner) {
+            if (q.x - p.x < 0.5f || q.y - p.y < 0.5f) return;
+            if (corner) dl->AddImageRounded((ImTextureID)tex, p, q, uv_at(p.x, p.y), uv_at(q.x, q.y), tint, r, corner);
+            else dl->AddImage((ImTextureID)tex, p, q, uv_at(p.x, p.y), uv_at(q.x, q.y), tint);
+        };
+        const float ys = b0.y + r;
+        const float o = r > 1.f ? 1.f : 0.f;   // the plain quads reach 1 px under the corners: their anti-aliased inner edges leave no seam
+        piece(ImVec2(b0.x, ys - o), b1, 0);
+        if (r > 0.f) {
+            piece(ImVec2(b0.x + r - o, b0.y), ImVec2(b1.x - r + o, ys), 0);
+            piece(b0, ImVec2(b0.x + r, ys), ImDrawFlags_RoundCornersTopLeft);
+            piece(ImVec2(b1.x - r, b0.y), ImVec2(b1.x, ys), ImDrawFlags_RoundCornersTopRight);
+        }
+        drew = true;
+    } else if (!tex && !own_cover) {
+        const ArtRef art = art_for_entry(c.e);
+        if (!art.tex && !art.loading && c.c0 && c.c1) {   // no art anywhere: the tile colours, softly
+            ui::gradient_round_rect(dl, b0, b1, ui::mix(bg, c.c0, 0.3f), ui::mix(bg, c.c1, 0.3f), rad);   // opaque (it keeps no alpha): mixed into the page colour
+            drew = true;
+        }
+    }
+    if (drew) {   // the sheet's own colour over it: more opaque downwards, fully opaque where the tab bar starts (backdrop_look: two layers)
+        const float ym = b0.y + (b1.y - b0.y) * look.mid_t;
+        ui::vfade_round_rect(dl, ImVec2(b0.x - 1.f, b0.y), ImVec2(b1.x + 1.f, b1.y), bg, rad, ImDrawFlags_RoundCornersTop, look.scrim_top,
+                             hubui::gp::backdrop_scrim_end_a(look));   // 1 px wider: its anti-aliased sides fall outside the sheet (clipped)
+        ui::vfade_round_rect(dl, ImVec2(b0.x, ym), b1, bg, 0.f, ImDrawFlags_None, 0.f, 1.f);
+        dl->AddRectFilled(ImVec2(b0.x, b1.y), ImVec2(b1.x, b1.y + 2.f), bg);   // covers the art's (anti-aliased) bottom edge
+    }
+    dl->PopClipRect();
+}
 
 /* Header: cover, title, facts, play time, the buttons and the More menu, the notices, the tab bar. False when an action ended the page. */
 bool draw_page_header(Frame& F) {
@@ -288,6 +363,7 @@ bool draw_page_header(Frame& F) {
     }
     ui::TabBarOpts to;
     to.height = P.tabs_h;
+    F.tabs_top = ImGui::GetCursorScreenPos().y;
     if (!labels.empty() && ui::tab_bar("gp_tabs", labels.data(), (int)labels.size(), &cur, to)) {
         select_tab(c, tabl[(size_t)cur].id);
         shot_trace("gamepage-tab", std::string(kTabKeys[std::max(0, std::min(3, shown_tab(c)))]) + " " + c.e.key);
@@ -351,7 +427,15 @@ Drawn draw_view(View& v, const hub::GameEntry* ep, HostKind host, ImVec2 pos, Im
     ui::SheetParts parts;
     parts.header = [&F] {
         if (!F.ctx || F.gone) return;
-        if (!draw_page_header(F)) {
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        ImDrawListSplitter split;   // the header on top (channel 1), its backdrop under it (channel 0) once the header's height is known
+        split.Split(dl, 2);
+        split.SetCurrentChannel(dl, 1);
+        const bool ok = draw_page_header(F);
+        split.SetCurrentChannel(dl, 0);
+        if (ok) draw_backdrop(F);
+        split.Merge(dl);
+        if (!ok) {
             F.gone = true;
             if (F.open) *F.open = false;
         }

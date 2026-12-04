@@ -15,6 +15,8 @@
 #include "option_sections.h"
 #include "page_cache.h"
 #include "qa_diskio.h"
+#include "gameinfo.h"
+#include "score_logic.h"
 
 #include <algorithm>
 #include <cstring>
@@ -24,6 +26,9 @@
 
 /* gameinfo_ui.cpp: the info block; scroll_hold nullptr = never touch the window's scroll (the page body opens at the top anyway) */
 bool gameinfo_ui_section_held(const hub::GameEntry& e, const std::string& catalog_title, int part, double* scroll_hold);
+/* gameinfo_ui.cpp: the review scores for the score row (no file read), and the factual line when there is no description */
+bool gameinfo_ui_ratings(const hub::GameEntry& e, const std::string& catalog_title, size_t max, std::vector<gameinfo::Chip>* out);
+std::string gameinfo_ui_fallback_line(const hub::GameEntry& e, const std::string& catalog_title);
 
 namespace {
 
@@ -362,16 +367,84 @@ bool draw_play_time(Ctx& c, float w) {
     return true;
 }
 
-void draw_description(Ctx& c) {
-    /* short description (clamped, More expands); falls back to the built-in blurb when nothing loaded */
-    bool drew = gameinfo_ui_section_held(c.e, catalog_title(c), 1, nullptr);
-    if (!drew && c.cat && !c.cat->blurb.empty()) {
-        ImGui::PushTextWrapPos(0.f);
-        ImGui::PushStyleColor(ImGuiCol_Text, ui::TEXT2);
-        ImGui::TextWrapped("%s", c.cat->blurb.c_str());
-        ImGui::PopStyleColor();
-        ImGui::PopTextWrapPos();
+/* The colours of a score badge's score box: Metacritic-style bands (score_logic.h), neutral when the text is not a score. */
+static void score_colors(hubui::score::Band b, ImU32* bg, ImU32* fg) {
+    switch (b) {
+    case hubui::score::Band::High: *bg = IM_COL32(46, 158, 84, 255); *fg = IM_COL32_WHITE; break;
+    case hubui::score::Band::Mid: *bg = IM_COL32(236, 184, 46, 255); *fg = IM_COL32(28, 24, 16, 255); break;
+    case hubui::score::Band::Low: *bg = IM_COL32(214, 66, 66, 255); *fg = IM_COL32_WHITE; break;
+    default: *bg = ui::PANEL3; *fg = ui::TEXT; break;
     }
+}
+
+bool draw_ratings(Ctx& c, float max_w) {
+    /* the review scores, prominent at the top of About: one badge per source, the score's own text ("9.5/10", "37/40", "A-") on a colour
+     * that says how good it is, the source's name beside it; the row wraps. Draw-only (one Dummy reserves the space), the whole text in a
+     * tooltip. HUB_SHOT_RATINGS (screenshot runs only): these made-up scores for every game. */
+    std::vector<gameinfo::Chip> chips;
+    static const char* shot = g_headless ? std::getenv("HUB_SHOT_RATINGS") : nullptr;
+    if (shot && *shot) { for (const auto& kv : hubui::score::parse_spec(shot)) chips.push_back({kv.first, kv.second}); }
+    else gameinfo_ui_ratings(c.e, catalog_title(c), 8, &chips);
+    if (chips.empty() || max_w < sp(8.f)) return false;
+    ImFont* vf = ui::F.bold;
+    ImFont* lf = ui::F.body;
+    const float h = std::max(vf->FontSize, lf->FontSize) + sp(1.5f);   // badge height
+    const float padx = sp(1.f), gap = sp(1.f), row_gap = sp(0.75f), rad = sp(1.f);
+    struct Badge { std::string val, label; float vw = 0.f, w = 0.f; hubui::score::Band band = hubui::score::Band::None; };
+    std::vector<Badge> bs;
+    std::vector<float> widths;
+    for (const gameinfo::Chip& ch : chips) {
+        Badge b;
+        b.band = hubui::score::band(hubui::score::normalize(ch.label, ch.value));
+        b.val = ui::ellipsize(vf, vf->FontSize, ch.value, std::min(sp(16.f), max_w * 0.5f));
+        b.vw = std::max(h * 1.15f, vf->CalcTextSizeA(vf->FontSize, FLT_MAX, 0.f, b.val.c_str()).x + 2.f * padx);   // the score box: at least about square
+        b.label = ui::ellipsize(lf, lf->FontSize, ch.label, std::max(sp(4.f), max_w - b.vw - 2.f * padx));
+        b.w = b.vw + padx + lf->CalcTextSizeA(lf->FontSize, FLT_MAX, 0.f, b.label.c_str()).x + padx * 1.25f;
+        bs.push_back(std::move(b));
+        widths.push_back(bs.back().w);
+    }
+    const std::vector<int> rows = hubui::score::wrap_rows(widths, gap, max_w);
+    const int nrows = rows.empty() ? 0 : rows.back() + 1;
+    const ImVec2 p0 = ImGui::GetCursorScreenPos();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const bool hov_ok = ImGui::IsWindowHovered();
+    float x = p0.x;
+    int row = 0;
+    for (size_t i = 0; i < bs.size(); ++i) {
+        if (rows[i] != row) { row = rows[i]; x = p0.x; }
+        const Badge& b = bs[i];
+        const float y = p0.y + (float)row * (h + row_gap);
+        const ImVec2 a(x, y), z(x + b.w, y + h);
+        ImU32 bg = 0, fg = 0;
+        score_colors(b.band, &bg, &fg);
+        dl->AddRectFilled(a, z, ui::PANEL2, rad);
+        dl->AddRectFilled(a, ImVec2(x + b.vw, z.y), bg, rad, ImDrawFlags_RoundCornersLeft);
+        dl->AddRect(a, z, ui::HAIRLINE, rad, 0, 1.f);
+        const float vw = vf->CalcTextSizeA(vf->FontSize, FLT_MAX, 0.f, b.val.c_str()).x;
+        dl->AddText(vf, vf->FontSize, ImVec2(x + (b.vw - vw) * 0.5f, y + (h - vf->FontSize) * 0.5f), fg, b.val.c_str());
+        dl->AddText(lf, lf->FontSize, ImVec2(x + b.vw + padx, y + (h - lf->FontSize) * 0.5f), ui::TEXT, b.label.c_str());
+        if (hov_ok && ImGui::IsMouseHoveringRect(a, z)) ImGui::SetTooltip("%s: %s", chips[i].label.c_str(), chips[i].value.c_str());
+        x += b.w + gap;
+    }
+    ImGui::Dummy(ImVec2(std::max(1.f, max_w), (float)nrows * h + (float)std::max(0, nrows - 1) * row_gap));
+    return true;
+}
+
+void draw_description(Ctx& c) {
+    /* short description (clamped, More expands). Nothing loaded (none found, offline, the desk cursor still moving): the built-in blurb,
+     * else the factual line from the metadata, so every game says something */
+    if (gameinfo_ui_section_held(c.e, catalog_title(c), 1, nullptr)) return;
+    const std::string text = c.cat && !c.cat->blurb.empty() ? c.cat->blurb : gameinfo_ui_fallback_line(c.e, catalog_title(c));
+    if (text.empty()) return;
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, sp(0.5f)));   // the same top space as a loaded one
+    ImGui::Dummy(ImVec2(0, sp(0.75f)));
+    ImGui::PopStyleVar();
+    ImGui::PushTextWrapPos(0.f);
+    ImGui::PushStyleColor(ImGuiCol_Text, ui::TEXT2);
+    ImGui::TextWrapped("%s", text.c_str());
+    ImGui::PopStyleColor();
+    ImGui::PopTextWrapPos();
+    ImGui::Dummy(ImVec2(0, sp(0.5f)));
 }
 
 void draw_notices(Ctx& c) {
@@ -482,6 +555,7 @@ static void draw_about(Ctx& c) {
     }
     Column mc = column_begin(x0, y0, cols.main_w);
     if (!cols.side && draw_play_time(c, cols.main_w)) ImGui::Dummy(ImVec2(0, sp(0.75f)));
+    draw_ratings(c, cols.main_w);   // the description below brings its own top space
     draw_description(c);
     dumpwarn_details_section(e);   // a copy that looks incomplete must be seen without scrolling
     nuprepair_details_section(e);   // a damaged .nup copy RetroHub fills in at launch
