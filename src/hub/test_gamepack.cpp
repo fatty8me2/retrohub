@@ -300,6 +300,76 @@ int main()
         CHECK(staging_root().find("gamepack-tmp") != std::string::npos && staging_root().find("gamepack\\") == std::string::npos);
     }
 
+    /* pack_row_state: the one place the GamePack row rules live (friend_games_ui.cpp draws them). Two packs are
+     * listed, "pack-a" and "pack-b": while pack-a installs, pack-b's row must be Busy, never Finishing. Arguments:
+     * (installer_active, installer_is_row, installer_phase, row_queued, failed, marker_installed, in_index). */
+    {
+        const int looking = (int)Installer::Phase::Looking, downloading = (int)Installer::Phase::Downloading;
+        const int finishing = (int)Installer::Phase::Finishing, preparing = (int)Installer::Phase::Preparing;
+
+        /* nothing running, nothing on disk: the plain Install row */
+        CHECK(pack_row_state(false, false, looking, false, false, false, false) == PackRowState::NotInstalled);
+        CHECK(pack_row_state(false, false, finishing, false, false, false, false) == PackRowState::NotInstalled);
+
+        /* the row whose installer runs (pack-a): Looking/Downloading show progress, Finishing/Preparing show
+         * "Finish installer" (the Finishing phase) */
+        CHECK(pack_row_state(true, true, looking, false, false, false, false) == PackRowState::Downloading);
+        CHECK(pack_row_state(true, true, downloading, false, false, false, false) == PackRowState::Downloading);
+        CHECK(pack_row_state(true, true, finishing, false, false, false, false) == PackRowState::Finishing);
+        CHECK(pack_row_state(true, true, preparing, false, false, false, false) == PackRowState::Finishing);
+
+        /* the bug this replaces: pack-a installs while pack-b's row is drawn -> pack-b is Busy (Install disabled,
+         * "Another pack is installing"), never Finishing and never its own progress bar */
+        CHECK(pack_row_state(true, false, looking, false, false, false, false) == PackRowState::Busy);
+        CHECK(pack_row_state(true, false, downloading, false, false, false, false) == PackRowState::Busy);
+        CHECK(pack_row_state(true, false, finishing, false, false, false, false) == PackRowState::Busy);
+        CHECK(pack_row_state(true, false, preparing, false, false, false, false) == PackRowState::Busy);
+        /* a row whose last try failed while another pack installs is still Busy first: the failure surfaces
+         * (Retry) once the queue drains */
+        CHECK(pack_row_state(true, false, finishing, false, true, false, false) == PackRowState::Busy);
+
+        /* queued rows: pack-b waits behind pack-a's running job -> Queued (waiting text + Cancel), not Busy */
+        CHECK(pack_row_state(true, false, finishing, true, false, false, false) == PackRowState::Queued);
+        CHECK(pack_row_state(true, false, downloading, true, false, false, false) == PackRowState::Queued);
+        /* the active row is never Queued: its own phase wins */
+        CHECK(pack_row_state(true, true, finishing, true, false, false, false) == PackRowState::Finishing);
+
+        /* an installed row stays Installed even while a different pack installs: Play must not be blocked */
+        CHECK(pack_row_state(true, false, finishing, false, false, true, true) == PackRowState::Installed);
+        CHECK(pack_row_state(true, false, downloading, false, false, true, true) == PackRowState::Installed);
+        /* ...and queued behind an install it is still Installed, never Queued */
+        CHECK(pack_row_state(true, false, finishing, true, false, true, true) == PackRowState::Installed);
+        /* marker + failure + no index while another pack installs: Busy first, the scan note surfaces once it drains */
+        CHECK(pack_row_state(true, false, finishing, false, true, true, false) == PackRowState::Busy);
+
+        /* done marker and library index agree, nothing running: Installed (Play) */
+        CHECK(pack_row_state(false, false, looking, false, false, true, true) == PackRowState::Installed);
+        CHECK(pack_row_state(false, false, finishing, false, false, true, true) == PackRowState::Installed);
+        /* marker present but the index does not hold it yet (the rescan has not finished): awaiting the scan,
+         * not Play and not a second download */
+        CHECK(pack_row_state(false, false, looking, false, false, true, false) == PackRowState::InstalledAwaitingScan);
+
+        /* no marker, last try failed, queue idle: Failed (Retry) */
+        CHECK(pack_row_state(false, false, looking, false, true, false, false) == PackRowState::Failed);
+        CHECK(pack_row_state(false, false, finishing, false, true, false, false) == PackRowState::Failed);
+        /* marker + failure + no index: the files landed, the scan has not listed them yet: awaiting, not "Retry" */
+        CHECK(pack_row_state(false, false, looking, false, true, true, false) == PackRowState::InstalledAwaitingScan);
+
+        /* the full two-pack picture with plain bools: pack-a's row (installer_is_row) vs pack-b's row, every phase */
+        for (int ph : {looking, downloading}) {   // pack-a downloading
+            CHECK(pack_row_state(true, true, ph, false, false, false, false) == PackRowState::Downloading);   // pack-a's own row
+            CHECK(pack_row_state(true, false, ph, false, false, false, false) == PackRowState::Busy);         // pack-b's row
+        }
+        for (int ph : {finishing, preparing}) {   // pack-a finishing up
+            CHECK(pack_row_state(true, true, ph, false, false, false, false) == PackRowState::Finishing);     // pack-a's own row
+            CHECK(pack_row_state(true, false, ph, false, false, false, false) == PackRowState::Busy);         // pack-b's row
+        }
+        CHECK(pack_row_state(true, false, finishing, true, false, false, false) == PackRowState::Queued);     // pack-b queued behind pack-a
+        /* pack-a is installed but not scanned yet, queue drained: pack-a awaits the scan, pack-b is not installed */
+        CHECK(pack_row_state(false, false, looking, false, false, true, false) == PackRowState::InstalledAwaitingScan);
+        CHECK(pack_row_state(false, false, looking, false, false, false, false) == PackRowState::NotInstalled);
+    }
+
     if (fails) { std::printf("%d failure(s)\n", fails); return 1; }
     std::printf("gamepack: ok\n");
     return 0;

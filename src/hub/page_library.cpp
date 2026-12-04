@@ -886,7 +886,23 @@ static gamepage::View g_details_view;   // the full-window page's state: tab, sc
 static bool g_details_open = false;
 static std::string g_details_key;       // the game the open page shows: the selection (a Versions button on the page switches it)
 
+/* Whether a page request would go to the Library desk's pane (desk_show_game_page's own test, desk_view.cpp) rather than to the full-window
+ * page: the pane lives inside the desk, so it gets no backdrop. */
+static bool details_goes_to_desk_pane(const std::string& key) {
+    return desk_layout_on() && A.page == Page::Library && !lib_cases_active() && find_entry(key) != nullptr;
+}
+
 void draw_details_modal() {
+    /* The full-window page paints the game's cover behind itself, inside its own sheet window (ui::sheet_set_backdrop, consumed by the sheet
+     * drawn below): the hub's opaque windows underneath would hide anything drawn on the background list. The desk's pane host gets none. */
+    if (g_details_open && !details_goes_to_desk_pane(g_details_key)) {
+        if (const hub::GameEntry* be = find_entry(g_details_key)) {
+            ImU32 c0, c1;
+            entry_colors(*be, &c0, &c1);   // the game's own colours while its cover loads (or with none)
+            const ArtRef art = art_for_entry(*be);
+            ui::sheet_set_backdrop(art.tex, art.w, art.h, c0, c1);
+        }
+    }
     draw_ghost_modal();   // a friend's game you do not own (friend_games_ui.cpp)
     g_details_shown = desk_pane_shown();   // the desk pane drew a game's page this frame (or "")
     if (g_headless && A.show_details && !A.lib.empty() && !A.env_select.empty() && find_entry(A.env_select)) { A.sel_game = A.env_select; A.env_select.clear(); }   // HUB_SHOT_DETAILS: select the named game before opening

@@ -2,6 +2,7 @@
 #include "plat/plat_proc.h"
 #include "art.h"
 #include "gameinfo.h"
+#include "gameinfo_rows.h"
 #include "gameinfo_queue.h"
 #include "gameinfo_net.h"
 #include "gametdb.h"
@@ -9,6 +10,7 @@
 #include "winutil.h"
 #include "page_cache.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -225,18 +227,6 @@ Slot& slot_for(const Query& q, const std::string& name) {
     return s;
 }
 
-ImU32 score_color(const std::string& label, const std::string& value) {
-    double num = std::atof(value.c_str()), den = 100;
-    auto sl = value.find('/');
-    if (sl != std::string::npos) den = std::atof(value.c_str() + sl + 1);
-    else if (label == "Edge") den = 10;
-    else if (label == "Famitsu") den = 40;
-    double f = den > 0 ? num / den : 0;
-    if (f >= 0.75) return IM_COL32(36, 128, 82, 255);
-    if (f >= 0.5) return IM_COL32(160, 120, 30, 255);
-    return IM_COL32(160, 60, 60, 255);
-}
-
 void open_url(const std::string& url) {
     if (url.rfind("https://", 0) != 0) return;
 #if RH_WIN
@@ -246,19 +236,46 @@ void open_url(const std::string& url) {
 #endif
 }
 
-/* "Label  value" cell, value cut to the column width. */
-void fact(const char* label, const std::string& value, float col_w) {
-    ImGui::BeginGroup();
-    ImGui::PushStyleColor(ImGuiCol_Text, ui::TEXT2);
-    ImGui::TextUnformatted(label);
-    ImGui::PopStyleColor();
-    ImGui::SameLine(0, sp(0.75f));
-    std::string v = ui::ellipsize(ImGui::GetFont(), ImGui::GetFontSize(), value, col_w - ImGui::CalcTextSize(label).x - sp(1.5f));
-    ImGui::TextUnformatted(v.c_str());
-    ImGui::EndGroup();
-}
-
 }  // namespace
+
+/* The shared info rows, drawn in the facts style: a dim label column and the value beside it (wrapped); a row with no label (a critic score,
+ * the description) states its value alone, wrapped. Rows come from gameinfo_rows::build, so an unknown fact is simply absent. */
+void gameinfo_ui_draw_rows(const gameinfo_rows::Input& in, const std::string& id) {
+    const std::vector<gameinfo_rows::Row> rows = gameinfo_rows::build(in);
+    if (rows.empty()) return;
+    ImGui::PushID(("rows:" + id).c_str());
+    const float avail = ImGui::GetContentRegionAvail().x;
+    float lab_w = 0;
+    for (const auto& r : rows) lab_w = std::max(lab_w, ImGui::CalcTextSize(r.label.c_str()).x);
+    if (lab_w > avail * 0.4f) lab_w = avail * 0.4f;
+    const float gap = sp(1.f);
+    ImFont* f = ImGui::GetFont();
+    const float fs = ImGui::GetFontSize();
+    for (size_t i = 0; i < rows.size(); ++i) {
+        const auto& r = rows[i];
+        ImGui::PushID((int)i);
+        if (r.label.empty()) {
+            for (const auto& ln : ui::wrap_lines(f, fs, r.value, avail, 60)) ImGui::TextUnformatted(ln.c_str());
+        } else {
+            const float x0 = ImGui::GetCursorPosX();
+            ImGui::BeginGroup();
+            ImGui::PushStyleColor(ImGuiCol_Text, ui::TEXT2);
+            ImGui::TextUnformatted(ui::ellipsize(f, fs, r.label, lab_w).c_str());
+            ImGui::PopStyleColor();
+            ImGui::SameLine(x0 + lab_w + gap);
+            const float vw = std::max(avail - lab_w - gap, sp(8.f));
+            const auto lines = ui::wrap_lines(f, fs, r.value, vw, 60);
+            const float vx = ImGui::GetCursorPosX();
+            for (size_t k = 0; k < lines.size(); ++k) {
+                if (k > 0) ImGui::SetCursorPosX(vx);
+                ImGui::TextUnformatted(lines[k].c_str());
+            }
+            ImGui::EndGroup();
+        }
+        ImGui::PopID();
+    }
+    ImGui::PopID();
+}
 
 /* "Keep scrolled to the top" time of the callers without one of their own (the friend's-game page). */
 static double g_scroll_hold = 0;
@@ -266,7 +283,7 @@ static double g_scroll_hold = 0;
 /* Draws the info block for any game (library entry or a friend's game). `id` only disambiguates widget ids. `hold`: the ImGui time until
  * which the current window stays scrolled to the top; nullptr = never touch the scroll (the game page: its Play button is pinned above
  * a body that opens at the top anyway). */
-bool gameinfo_ui_section_query_held(const Query& q, const std::string& id, int part, double* hold) {   // part: 0 all, 1 description only, 2 facts + ratings only
+bool gameinfo_ui_section_query_held(const Query& q, const std::string& id, int part, double* hold, const gameinfo_rows::Input* extra) {   // part: 0 all, 1 description only, 2 facts + ratings only; extra: the caller's own rows (console, players, online seats, year, owned stats, fallback blurb)
     bool drew_desc = false;
     drain_results();
     if (hold) {   /* A tall modal opens scrolled to its default-focused Play button (at the bottom); keep the info block in view for the first frames. */
@@ -287,45 +304,30 @@ bool gameinfo_ui_section_query_held(const Query& q, const std::string& id, int p
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float avail = ImGui::GetContentRegionAvail().x;
 
-    /* facts: offline data first, Wikidata fills the gaps */
-    struct F { const char* label; std::string value; };
-    std::vector<F> facts;
-    auto add = [&](const char* l, const std::string& v) { if (!v.empty()) facts.push_back({l, v}); };
-    add("Developer", !m.developer.empty() ? m.developer : o.developer);
-    add("Publisher", !m.publisher.empty() ? m.publisher : o.publisher);
-    add("Genre", !m.genre.empty() ? m.genre : o.genre);
-    add("Released", gameinfo::release_text(m, o));
-    add("Players", gameinfo::players_text(m.players));
-    const float col_w = avail * 0.5f;
-    if (part == 1) facts.clear();
-    for (size_t i = 0; i < facts.size(); ++i) {
-        if (avail > sp(50.f)) {
-            if (i % 2 == 1) ImGui::SameLine(col_w);
-            fact(facts[i].label, facts[i].value, col_w - sp(1.f));
-        } else {
-            fact(facts[i].label, facts[i].value, avail);
+    /* facts: offline data first, Wikidata fills the gaps. One shared row list (gameinfo_rows.cpp) for the owned game page and the ghost
+     * modal: Developer, Publisher, Genre, Console, Players (+ online seats), Released (+ age rating), critic scores, then the caller's own rows.
+     * Part 1 (description only) draws no rows. */
+    bool fallback_desc = false;
+    if (part != 1) {
+        gameinfo_rows::Input rin;
+        auto add = [&](const char* l, const std::string& v) { if (!v.empty()) rin.facts.push_back({l, v}); };
+        add("Developer", !m.developer.empty() ? m.developer : o.developer);
+        add("Publisher", !m.publisher.empty() ? m.publisher : o.publisher);
+        add("Genre", !m.genre.empty() ? m.genre : o.genre);
+        rin.console = extra ? extra->console : std::string();
+        rin.players = gameinfo::players_text(m.players);
+        if (rin.players.empty() && extra) rin.players = extra->players;
+        rin.online_players = extra ? extra->online_players : 0;
+        rin.year = gameinfo::release_text(m, o);
+        if (rin.year.empty() && extra) rin.year = extra->year;
+        rin.age_rating = gameinfo::age_badge(m, o);
+        for (const auto& c : gameinfo::rating_chips(m, o)) rin.scores.push_back(c.label + " " + c.value);
+        if (extra && part != 2 && o.description.empty() && s.st != Slot::Loading) {   // the online description (below) wins; the built-in blurb stands in
+            rin.description = extra->description;
+            fallback_desc = !rin.description.empty();
         }
-    }
-
-    /* badges: age rating + review scores */
-    std::string age = gameinfo::age_badge(m, o);
-    auto chips = gameinfo::rating_chips(m, o);
-    if (part == 1) { age.clear(); chips.clear(); }
-    if (!age.empty() || !chips.empty()) {
-        ImGui::Dummy(ImVec2(0, sp(0.75f)));
-        ImVec2 p0 = ImGui::GetCursorScreenPos();
-        float x = 0, rowh = 0;
-        ImFont* cf = ui::F.cap ? ui::F.cap : ImGui::GetFont();
-        auto badge = [&](const std::string& text, ImU32 bg) {
-            float w = cf->CalcTextSizeA(cf->FontSize, FLT_MAX, 0.f, text.c_str()).x + sp(2.f);
-            if (x > 0 && x + w > avail) { x = 0; p0.y += rowh + sp(0.5f); }
-            float pw = ui::pill_at(dl, ImVec2(p0.x + x, p0.y), text.c_str(), bg);
-            rowh = cf->FontSize + sp(1.f);
-            x += pw + sp(0.75f);
-        };
-        if (!age.empty()) badge(age, ui::PANEL3);
-        for (const auto& c : chips) badge(c.label + " " + c.value, score_color(c.label, c.value));
-        ImGui::Dummy(ImVec2(avail, p0.y + rowh - ImGui::GetCursorScreenPos().y));
+        if (extra) rin.owned = extra->owned;
+        gameinfo_ui_draw_rows(rin, id);
     }
 
     /* description */
@@ -363,7 +365,7 @@ bool gameinfo_ui_section_query_held(const Query& q, const std::string& id, int p
         } else {
             ImGui::TextDisabled(tdb_src ? "GameTDB" : "Wikipedia");
         }
-    } else if (s.st == Slot::Offline && part != 1) {
+    } else if (s.st == Slot::Offline && part != 1 && !fallback_desc) {
         ImGui::Dummy(ImVec2(0, sp(0.5f)));
         text_wrapped_disabled("A description and review scores load when you are online.");
     }
@@ -372,9 +374,9 @@ bool gameinfo_ui_section_query_held(const Query& q, const std::string& id, int p
     return drew_desc;
 }
 
-bool gameinfo_ui_section_query(const Query& q, const std::string& id, int part) { return gameinfo_ui_section_query_held(q, id, part, &g_scroll_hold); }
+bool gameinfo_ui_section_query(const Query& q, const std::string& id, int part, const gameinfo_rows::Input* extra) { return gameinfo_ui_section_query_held(q, id, part, &g_scroll_hold, extra); }
 
-bool gameinfo_ui_section_held(const hub::GameEntry& e, const std::string& catalog_title, int part, double* scroll_hold) {   // game_page.cpp
+bool gameinfo_ui_section_held(const hub::GameEntry& e, const std::string& catalog_title, int part, double* scroll_hold, const gameinfo_rows::Input* extra) {   // game_page.cpp
     if (e.catalog_id == "remix" || e.catalog_id == "kanto") return false;   // hacks: nothing reliable to match
     Query q;
     q.system = hub::system_short(e.system);
@@ -384,12 +386,12 @@ bool gameinfo_ui_section_held(const hub::GameEntry& e, const std::string& catalo
     if (q.system.empty()) return false;
     if (!pagecache::may_read() && g_slots.find(gameinfo::cache_name(q)) == g_slots.end()) return false;   // the desk cursor is still moving (or a game runs): its cached description file is read once it settles; the built-in blurb meanwhile
     const float y0 = ImGui::GetCursorPosY();
-    bool d = gameinfo_ui_section_query_held(q, e.key, part, scroll_hold);
+    bool d = gameinfo_ui_section_query_held(q, e.key, part, scroll_hold, extra);
     if (ImGui::GetCursorPosY() > y0 + 0.5f) ImGui::Dummy(ImVec2(0, sp(0.5f)));   // air under the block, only when it drew something
     return d;
 }
 
-bool gameinfo_ui_section(const hub::GameEntry& e, const std::string& catalog_title, int part) { return gameinfo_ui_section_held(e, catalog_title, part, &g_scroll_hold); }
+bool gameinfo_ui_section(const hub::GameEntry& e, const std::string& catalog_title, int part, const gameinfo_rows::Input* extra) { return gameinfo_ui_section_held(e, catalog_title, part, &g_scroll_hold, extra); }
 
 namespace {
 

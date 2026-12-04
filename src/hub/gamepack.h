@@ -163,6 +163,25 @@ IndexState index_state(const std::string& sys_short);        // per console; Rea
 bool index_has(const std::string& sys_short, const std::string& title);   // false unless Ready
 bool index_source(const std::string& sys_short);             // a pack source exists for this console (built-in, or an extra root once known)
 
+/* Pure: the row state of a GamePack entry in the library / details UI. Decided here, not inline in the UI, so the
+ * multi-pack rules live in one testable place:
+ *  - an already installed row (done marker + library index entry) is Installed (Play) even while a different pack installs;
+ *  - the row of the pack whose installer is running shows Downloading (Looking/Downloading) or Finishing
+ *    (Finishing/Preparing, the "Finish installer" phase);
+ *  - a row queued behind another install is Queued ("Waiting for the other installs to finish." + Cancel);
+ *  - a DIFFERENT row while another pack installs is Busy (Install disabled, "Another pack is installing"), never Finishing;
+ *  - the done marker present but the index does not hold it yet -> InstalledAwaitingScan (a scan is still landing it);
+ *  - the last install of this row failed -> Failed (Retry);
+ *  - otherwise NotInstalled.
+ * Plain inputs only (no installer object), so the whole table is testable headless. */
+enum class PackRowState { NotInstalled, Downloading, Queued, Finishing, Installed, InstalledAwaitingScan, Failed, Busy };
+/* installer_active: a job runs right now; installer_is_row: that job belongs to this row; installer_phase: 0 Looking, 1 Downloading,
+ * 2 Finishing, 3 Preparing (Installer::Phase, only meaningful when installer_active); row_queued: this row waits in the queue;
+ * failed: this row's last install failed; marker_installed: the gamepack.done marker exists; in_index: the library index
+ * holds the game (Play can find it). */
+PackRowState pack_row_state(bool installer_active, bool installer_is_row, int installer_phase, bool row_queued,
+                            bool failed, bool marker_installed, bool in_index);
+
 /* Pure: a readable game title from a pack folder / file name: game-file extension, (...) and [...] tags dropped,
  * underscores to spaces, "Name, The - Rest" -> "The Name - Rest", spaces collapsed. */
 std::string display_title(const std::string& name);

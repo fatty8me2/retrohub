@@ -1,5 +1,6 @@
 #include "app.h"
 #include "gameinfo.h"
+#include "gameinfo_rows.h"
 #include "gamepack.h"
 #include "art.h"
 #include "cases_audit.h"
@@ -9,7 +10,7 @@
 #include <map>
 #include <thread>
 
-bool gameinfo_ui_section_query(const gameinfo::Query& q, const std::string& id, int part = 0);   // gameinfo_ui.cpp: description, ratings, facts
+bool gameinfo_ui_section_query(const gameinfo::Query& q, const std::string& id, int part = 0, const gameinfo_rows::Input* extra = nullptr);   // gameinfo_ui.cpp: description, ratings, facts
 
 /* Friends' games shown greyed out in the library (metadata only: titles and ids, never files).
  *   - ghost_tick():   publishes THIS PC's game list to the friends server (debounced, only when it changed, only when
@@ -759,23 +760,7 @@ void draw_ghost_modal() {
     float tx = with_art ? aw + sp(3.f) : 0;
     ImGui::SetCursorScreenPos(ImVec2(o.x + tx, o.y));
     ImGui::BeginGroup();
-    float tw = avail - tx;
-    pill(hub::console_name(g.sys), mix(c0, IM_COL32_BLACK, 0.2f));   // (the game's name is the pinned title above)
-    if (cat && cat->year) { ImGui::SameLine(0, sp(0.75f)); pill(std::to_string(cat->year).c_str(), ui::PANEL2, ui::PILL_FG); }
-    int players = cat ? cat->max_players : 0;
-    if (players > 0) {
-        char pl[32];
-        std::snprintf(pl, sizeof pl, "1-%d players", players);
-        ImGui::SameLine(0, sp(0.75f));
-        pill(pl, ui::PANEL2, ui::PILL_FG);
-    }
-    if (cat && !cat->blurb.empty()) {
-        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + tw);
-        ImGui::PushStyleColor(ImGuiCol_Text, ui::TEXT2);
-        ImGui::TextWrapped("%s", cat->blurb.c_str());
-        ImGui::PopStyleColor();
-        ImGui::PopTextWrapPos();
-    }
+    /* (the title is pinned above; console, year, players and the description are rows of the shared info block below) */
     ImGui::Dummy(ImVec2(0, sp(0.5f)));
     ImGui::PushStyleColor(ImGuiCol_Text, ui::WARN);
     ImGui::TextUnformatted("You don't have this game.");
@@ -788,7 +773,13 @@ void draw_ghost_modal() {
         q.system = g.sys;
         q.title = g.title;
         q.alt_title = cat ? cat->title : std::string();
-        gameinfo_ui_section_query(q, "ghost:" + g.id);
+        gameinfo_rows::Input rin;   // what the catalog knows when the metadata lookup has not (yet) answered; the shared rows list the rest
+        rin.console = hub::console_name(g.sys);
+        if (cat && cat->year) rin.year = std::to_string(cat->year);
+        if (cat && cat->max_players > 0) rin.players = gameinfo::players_text(cat->max_players);
+        if (cat && cat->online) rin.online_players = hub::online_max_for(*cat);
+        if (cat) rin.description = cat->blurb;
+        gameinfo_ui_section_query(q, "ghost:" + g.id, 0, &rin);
         ImGui::Dummy(ImVec2(0, sp(0.5f)));
     }
 
@@ -833,25 +824,48 @@ void draw_ghost_modal() {
     const bool builtin = hubgp::sys_folder(g.sys)[0] != '\0';
     const hubgp::IndexState ist = hubgp::index_state(g.sys);
     const bool can_show = builtin || (ist == hubgp::IndexState::Ready && hubgp::index_source(g.sys));
-    const bool have = can_show && hubgp::installed(g.sys, g.title);
+    /* The row state comes from the pure hubgp::pack_row_state() (gamepack.h), so the multi-pack rules live in one
+     * testable place: an installed row (marker + index entry) stays Installed even while another pack installs; the
+     * row whose installer runs shows progress; a row queued behind it is Queued (waiting text + Cancel); a DIFFERENT
+     * row while another pack installs is Busy (Install disabled, "Another pack is installing"), never progress;
+     * marker without an index entry -> InstalledAwaitingScan (the scan is still landing it, not a clean Install);
+     * a failed last install -> Failed (Retry); else NotInstalled. */
+    const bool have = can_show && hubgp::installed(g.sys, g.title);   // the gamepack.done marker: the files are on this PC
     bool in_pack = ist == hubgp::IndexState::Ready ? hubgp::index_has(g.sys, g.title) : true;   // unknown yet: checked live on click
     if (g_headless && std::getenv("HUB_SHOT_GHOST_INSTALLABLE")) in_pack = true;   // screenshots: pretend the shared pack has this game
-    const bool installable = can_show && !have && in_pack && !ist_run;
-    const bool reinstallable = can_show && have && !ist_run;   // files marked installed but no library entry exists (that is why this greyed tile is still here): wipe and install again
+    /* what Play uses: the library index holds the game (this pack's ghost once scanned, or any owned entry with its key) */
+    bool in_index = false;
+    for (const hub::GameEntry& e : A.lib) if (e.key == g.key) { in_index = true; break; }
+    /* ist_run: 0 = not installing, 1 = queued, 2 = this row's job runs (gamepack_state_for, unchanged) */
+    const bool row_queued = ist_run == 1;
+    const hubgp::PackRowState row = hubgp::pack_row_state(ist_run != 0 || GP.state == hubgp::Installer::Working || !GQ.empty(),
+                                                          ist_run == 2, (int)GP.phase, row_queued,
+                                                          GFAIL.count(g.id) != 0, have, in_index);
+    const bool busy_elsewhere = row == hubgp::PackRowState::Busy;   // another pack is installing: this row's Install is disabled
+    const bool installable = can_show && row == hubgp::PackRowState::NotInstalled && in_pack && !busy_elsewhere;
+    /* the marker is there but the library never got the entry (that is why this greyed tile is still here): the scan is
+     * still landing it - "Finishing up...", never a second download; a clean reinstall only once the scan settled */
+    const bool reinstallable = can_show && row == hubgp::PackRowState::InstalledAwaitingScan && ist == hubgp::IndexState::Ready;
     const std::string size_txt = ghost_size_text(g, installable || ist_run);
-    if (ist_run) {   // background job: this popup can be closed, the install goes on
+    if (row == hubgp::PackRowState::Downloading || row == hubgp::PackRowState::Queued || row == hubgp::PackRowState::Finishing) {   // this row's job: the popup can be closed, the install goes on
         ImGui::PushStyleColor(ImGuiCol_PlotHistogram, ui::ACCENT);
         ImGui::PushStyleColor(ImGuiCol_FrameBg, ui::PANEL);
         ImGui::ProgressBar(ifrac >= 0 ? ifrac : -1.0f * (float)ImGui::GetTime(), ImVec2(-1, sp(1.75f)), "");
         ImGui::PopStyleColor(2);
-        text_wrapped_disabled(ist_run == 1 ? std::string("Waiting for the other installs to finish.") : gamepack_status_line());
+        text_wrapped_disabled(row_queued ? std::string("Waiting for the other installs to finish.") : gamepack_status_line());
         text_wrapped_disabled("You can close this and keep browsing. The install continues in the background.");
         ImGui::Dummy(ImVec2(0, sp(0.5f)));
     } else {
-        if (GFAIL.count(g.id)) {
+        if (busy_elsewhere)
+            text_wrapped_disabled("Another pack is installing. This game can be installed right after it; only one download runs at a time.");
+        else if (row == hubgp::PackRowState::Failed) {
             ImGui::PushStyleColor(ImGuiCol_Text, ui::BAD);
             ImGui::TextWrapped("Could not install: %s", GFAIL[g.id].c_str());
             ImGui::PopStyleColor();
+        }
+        if (row == hubgp::PackRowState::InstalledAwaitingScan) {   // installed, the scan has not listed it yet: not "Install" (the files are there)
+            text_wrapped_disabled("Finishing up... The game is installed; RetroHub is still scanning your library, so it is not listed for Play yet.");
+            ImGui::Dummy(ImVec2(0, sp(0.5f)));
         }
         if (installable && !size_txt.empty()) text_wrapped_disabled("Download size: " + size_txt + ". It is kept in RetroHub's games folder and shows up in your library right away.");
     }
@@ -866,17 +880,25 @@ void draw_ghost_modal() {
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("You don't have this game");
     if (can_show) {
         ui::dialog_same_line(sp(ist_run ? 12.f : reinstallable ? 14.f : 12.f), sp(1.5f));
-        if (ist_run) {
+        if (row == hubgp::PackRowState::Downloading || row == hubgp::PackRowState::Queued || row == hubgp::PackRowState::Finishing) {
             if (button("Cancel", ImVec2(sp(12.f), bh), false, true, ui::Icon::Close)) gamepack_cancel(g.id);
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Cancel this install");
-        } else if (button(reinstallable ? "Reinstall" : GFAIL.count(g.id) ? "Retry" : "Install", ImVec2(sp(reinstallable ? 14.f : 12.f), bh), true, installable || reinstallable, ui::Icon::Cloud)) {
-            if (reinstallable) hubgp::uninstall(g.sys, g.title);   // the old files never showed up as a game: start clean
-            gamepack_enqueue(g.sys, g.title, g.id);   // the popup stays: it shows the progress and turns into the game's details when done
-        }
-        if (installable || reinstallable) ImGui::SetItemDefaultFocus();
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-            if (reinstallable) ImGui::SetTooltip("The files are in RetroHub's games folder but RetroHub does not list them as a game. Reinstall downloads them again.");
-            else if (!in_pack) ImGui::SetTooltip("Not in any shared pack yet. The owner can add it to their Google Drive and send the link so everyone can install it.");
+        } else if (row == hubgp::PackRowState::InstalledAwaitingScan) {
+            button("Finishing up...", ImVec2(sp(14.f), bh), true, false, ui::Icon::Cloud);   // installed: nothing to install again until the scan settles
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("The game is installed. RetroHub is still scanning your library, so it is not listed for Play yet.");
+        } else {
+            const char* lbl = reinstallable ? "Reinstall" : GFAIL.count(g.id) ? "Retry" : "Install";
+            const bool on = installable || reinstallable;   // Busy: shown but disabled, never starts a second download
+            if (button(lbl, ImVec2(sp(reinstallable ? 14.f : 12.f), bh), true, on, ui::Icon::Cloud)) {
+                if (reinstallable) hubgp::uninstall(g.sys, g.title);   // the old files never showed up as a game: start clean
+                gamepack_enqueue(g.sys, g.title, g.id);   // the popup stays: it shows the progress and turns into the game's details when done
+            }
+            if (installable || reinstallable) ImGui::SetItemDefaultFocus();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+                if (busy_elsewhere) ImGui::SetTooltip("Another pack is installing. This game can be installed right after it.");
+                else if (reinstallable) ImGui::SetTooltip("The files are in RetroHub's games folder but RetroHub does not list them as a game. Reinstall downloads them again.");
+                else if (!in_pack) ImGui::SetTooltip("Not in any shared pack yet. The owner can add it to their Google Drive and send the link so everyone can install it.");
+            }
         }
     }
     ui::dialog_same_line(sp(20.f), sp(1.5f));

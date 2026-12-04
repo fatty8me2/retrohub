@@ -107,6 +107,12 @@ void draw_art(ImDrawList* dl, SDL_Texture* tex, int tw, int th, ImVec2 p0, ImVec
 /* Always crops to fill (used for ambient backdrops). */
 void draw_art_bg(ImDrawList* dl, SDL_Texture* tex, int tw, int th, ImVec2 p0, ImVec2 p1, float rounding, float brightness, float alpha = 1.f);
 
+/* Full-window backdrop behind a game page opened over the hub: the cover's own colours as a blurred mesh (a vertical gradient of `c0`/`c1` while
+ * there is no art or it is still loading), the cover stretched to cover at `art_brightness`, and dark scrims top and bottom so text on top reads.
+ * `c0`/`c1` are the fallback pair (entry / console colours). */
+void draw_game_backdrop(ImDrawList* dl, SDL_Texture* tex, int tw, int th, ImU32 c0, ImU32 c1, ImVec2 p0, ImVec2 p1,
+                        float art_brightness = 0.25f, float alpha = 1.f);
+
 } // namespace ui
 
 /* RetroHub brand mark: the "Candy D-pad" (violet D-pad cross with four candy buttons and a play glyph), vector-drawn to match

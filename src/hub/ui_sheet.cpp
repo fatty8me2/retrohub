@@ -7,6 +7,7 @@
 #include "app.h"   // A.pad_mode (hint glyphs)
 
 #include <cmath>
+#include <cstring>   // std::strcmp: the game page's sheet background (below)
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -185,8 +186,17 @@ float sheet_pad(ImVec2 size, const SheetOpts& opts) {
     return opts.pad >= 0.f ? opts.pad : ((size.x < sp(70.f) || size.y < sp(60.f)) ? sp(2.f) : sp(3.f));
 }
 
+namespace {
+struct PendingBackdrop { bool set = false; SDL_Texture* tex = nullptr; int tw = 0, th = 0; ImU32 c0 = 0, c1 = 0; };
+PendingBackdrop g_backdrop;
+}  // namespace
+
+void sheet_set_backdrop(SDL_Texture* tex, int tw, int th, ImU32 c0, ImU32 c1) { g_backdrop = {true, tex, tw, th, c0, c1}; }
+
 SheetResult sheet(const char* id, SheetHost host, ImVec2 pos, ImVec2 size, bool* open, const SheetParts& parts, const SheetOpts& opts) {
     SheetResult r;
+    const PendingBackdrop bd = g_backdrop;   // one-shot: taken here so a missed frame never leaves a stale cover on the next page
+    g_backdrop = PendingBackdrop();
     const float pad = sheet_pad(size, opts);
     if (host == SheetHost::Pane) {
         if (open && !*open) return r;
@@ -221,10 +231,15 @@ SheetResult sheet(const char* id, SheetHost host, ImVec2 pos, ImVec2 size, bool*
         ImGui::SetNextWindowSize(ImVec2(std::max(1.f, size.x), std::max(1.f, size.y)), ImGuiCond_Always);
         ImGui::SetNextWindowScroll(ImVec2(0.f, 0.f));   // only the body scrolls; the host never drifts when a footer row runs long
     };
+    /* The game page ("details", game_page_view.cpp) can ask for the game's cover behind it (sheet_set_backdrop, from page_library.cpp's
+     * draw_details_modal): its window background is then clear and the art is painted into this same window, under the content, so the hub's
+     * opaque windows below cannot hide it. Every other overlay sheet, and every Pane host, keeps its solid background. */
+    const bool backdrop = bd.set && !opts.bg && !std::strcmp(id, "details");
+    ImU32 sheet_bg = backdrop ? IM_COL32(0, 0, 0, 0) : opts.bg;
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, pad));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, opts.rounding >= 0.f ? opts.rounding : 0.f);
     ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 0.f);
-    ImGui::PushStyleColor(ImGuiCol_PopupBg, opts.bg ? opts.bg : BG);
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, backdrop ? sheet_bg : (sheet_bg ? sheet_bg : BG));
     const ImGuiWindowFlags wf = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                                 ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoCollapse;
     const bool b = modal_gate(name.c_str(), op, wf, m, prep);
@@ -235,6 +250,12 @@ SheetResult sheet(const char* id, SheetHost host, ImVec2 pos, ImVec2 size, bool*
         return r;
     }
     r.shown = true;
+    if (backdrop) {   // first thing in the window's own draw list: the content below draws over it
+        ImDrawList* wdl = ImGui::GetWindowDrawList();
+        const ImVec2 w0 = ImGui::GetWindowPos(), w1 = w0 + ImGui::GetWindowSize();
+        draw_game_backdrop(wdl, bd.tex, bd.tw, bd.th, bd.c0, bd.c1, w0, w1);
+        wdl->AddRectFilled(w0, w1, with_alpha(BG, 0.5f));   // and a scrim so the page's text stays readable on any cover
+    }
     r.body = sheet_contents(parts, opts, pad, m);
     if (opts.back_closes && *op && modal_back()) { *op = false; consume_back(); }   // after the callbacks: an open dropdown takes B first
     if (!*op) {

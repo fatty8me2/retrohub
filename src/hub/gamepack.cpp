@@ -1023,6 +1023,20 @@ std::vector<hubui::fg::Ghost> pack_only_ghosts(const std::vector<hubui::fg::Owne
 #endif
 std::string pack_root() { return hub::data_dir() + "gamepack" GP_SEP; }
 
+PackRowState pack_row_state(bool installer_active, bool installer_is_row, int installer_phase, bool row_queued,
+                            bool failed, bool marker_installed, bool in_index) {
+    if (marker_installed && in_index) return PackRowState::Installed;   // installed and listed: Play, even while another pack installs
+    if (installer_active) {   // one job runs at a time: only the row it belongs to shows progress
+        if (installer_is_row) return (installer_phase == Installer::Phase::Finishing || installer_phase == Installer::Phase::Preparing)
+                                         ? PackRowState::Finishing : PackRowState::Downloading;
+        if (row_queued) return PackRowState::Queued;   // this row waits behind the running job: waiting text + Cancel
+        return PackRowState::Busy;   // a different row: Install disabled, never its progress
+    }
+    if (marker_installed) return PackRowState::InstalledAwaitingScan;   // the files landed, the scan has not listed them yet (wins over a stale failure)
+    if (failed) return PackRowState::Failed;
+    return PackRowState::NotInstalled;
+}
+
 bool installed(const std::string& sys_short, const std::string& title) {
     if (sys_short.empty()) return false;
     fs::path d = P(pack_root()) / sys_short / safe_name(title);

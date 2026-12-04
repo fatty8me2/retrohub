@@ -351,6 +351,7 @@ add_test(NAME hub_boot_anim_test COMMAND hub_boot_anim_test)           # start a
 add_test(NAME real_boot_test COMMAND real_boot_test)                       # real console startup: own IPL/BIOS detection, config edits, custom sound decode
 add_test(NAME hub_art_test COMMAND hub_art_test)                       # offline: no --live
 add_test(NAME hub_gameinfo_test COMMAND hub_gameinfo_test)   # game info: offline metadata, Wikidata matching on recorded fixtures, cache
+add_test(NAME hub_gameinfo_rows_test COMMAND hub_gameinfo_rows_test)   # shared detail info rows: unknown hidden, rating folded into Released, order preserved (pure)
 add_test(NAME hub_updater_test COMMAND hub_updater_test --offline)     # unit checks only
 if(WIN32)   # Win32 update applier only (see src/hub/CMakeLists.txt)
   add_test(NAME hub_apply_test COMMAND hub_apply_test $<TARGET_FILE:RetroHub>)   # scratch dirs only, never relaunches

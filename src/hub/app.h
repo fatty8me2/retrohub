@@ -1059,7 +1059,9 @@ int cloud_ui_conflict_count();  // games whose saves differ between this PC and 
 void history_ui_open(const std::string& system, const std::string& key);   // Saves page: unified save history of one game
 void history_ui_saves_page();
 void history_ui_details_section(const hub::GameEntry& e);   // game page, Saves tab: one line + "History..." button
-bool gameinfo_ui_section(const hub::GameEntry& e, const std::string& catalog_title, int part = 0);   // game page, About tab: part 0 all, 1 description only (returns whether drawn), 2 facts + ratings
+namespace gameinfo_rows { struct Input; }
+void gameinfo_ui_draw_rows(const gameinfo_rows::Input& in, const std::string& id);   // gameinfo_ui.cpp: the shared info rows (gameinfo_rows.h), facts style
+bool gameinfo_ui_section(const hub::GameEntry& e, const std::string& catalog_title, int part = 0, const gameinfo_rows::Input* extra = nullptr);   // game page, About tab: part 0 all, 1 description only (returns whether drawn), 2 facts + ratings
 void gameinfo_ui_shot_lib();   // HUB_SHOT_INFO screenshot aid
 /* Facts for the back of a game case (Cases library view). Offline facts always; with `with_description` the cached / fetched description too
  * (queues the usual background lookup, never blocks, never touches the network when headless). */

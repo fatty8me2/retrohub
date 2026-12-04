@@ -11,6 +11,8 @@
 #include "hookshot_ui.h"
 #include "hidden_ui.h"
 #include "playtime_logic.h"
+#include "gameinfo.h"
+#include "gameinfo_rows.h"
 #include "option_sections.h"
 #include "page_cache.h"
 #include "qa_diskio.h"
@@ -22,7 +24,7 @@
 #include <thread>
 
 /* gameinfo_ui.cpp: the info block; scroll_hold nullptr = never touch the window's scroll (the page body opens at the top anyway) */
-bool gameinfo_ui_section_held(const hub::GameEntry& e, const std::string& catalog_title, int part, double* scroll_hold);
+bool gameinfo_ui_section_held(const hub::GameEntry& e, const std::string& catalog_title, int part, double* scroll_hold, const gameinfo_rows::Input* extra = nullptr);
 
 namespace {
 
@@ -484,7 +486,22 @@ static void draw_about(Ctx& c) {
     draw_description(c);
     dumpwarn_details_section(e);   // a copy that looks incomplete must be seen without scrolling
     nuprepair_details_section(e);   // a damaged .nup copy RetroHub fills in at launch
-    gameinfo_ui_section_held(e, catalog_title(c), 2, nullptr);   // facts + ratings
+    {   /* facts + ratings: the shared rows (same list as the friend's-game modal), plus what only an owned game has: console, online seats, play stats */
+        gameinfo_rows::Input rin;
+        rin.console = hub::console_name(sys_short(e));
+        rin.online_players = supports_online(e) ? max_players_for(e) : 0;
+        if (c.cat && c.cat->year) rin.year = std::to_string(c.cat->year);
+        if (c.cat && c.cat->max_players > 0) rin.players = gameinfo::players_text(c.cat->max_players);
+        const int64_t pt_now = (int64_t)std::time(nullptr);
+        pt_refresh_tz(c);
+        const hubui::pt::GameStats& pst = pt_stats_for(c.st.pt, e, c.gs, pt_now);
+        if (pst.played()) {
+            rin.owned.push_back({"Play time", hubui::pt::hours_played(pst.total_secs)});
+            if (pst.sessions > 0) rin.owned.push_back({"Launches", std::to_string(pst.sessions)});
+            rin.owned.push_back({"Last played", hubui::pt::last_played_text((int64_t)pst.last_played, pt_now, c.st.pt_tz)});
+        }
+        gameinfo_ui_section_held(e, catalog_title(c), 2, nullptr, &rin);
+    }
     achievements_ui_section(e);   // RetroAchievements progress (only when signed in)
     if (e.system == hub::System::WiiU) {
         const WiiuFacts wf = wiiu_info_lines(e);

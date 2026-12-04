@@ -765,6 +765,47 @@ void draw_art_bg(ImDrawList* dl, SDL_Texture* tex, int tw, int th, ImVec2 p0, Im
                         IM_COL32(b, b, b, (int)(255 * std::max(0.f, std::min(1.f, alpha)))), rounding);
 }
 
+/* The 8x8 colour mesh behind a page, exactly the way the coverflow stage draws it (cases_flow.cpp flow_background): 10x10 control points with
+ * each one taking the nearest of the 64 cell averages (ci/cj clamped to 0..7, so nothing is read outside the grid), which makes the grid a smooth,
+ * slightly oversized blurred picture over [p0,p1]. Colours are the 0x00RRGGBB that hubart::blur_colors packs into IM_COL32 slots. */
+static void blur_mesh(ImDrawList* dl, const uint32_t grid[64], ImVec2 p0, ImVec2 p1, float alpha) {
+    const float W = p1.x - p0.x, H = p1.y - p0.y;
+    static const float cp[10] = {0.f, 1.f / 16.f, 3.f / 16.f, 5.f / 16.f, 7.f / 16.f, 9.f / 16.f, 11.f / 16.f, 13.f / 16.f, 15.f / 16.f, 1.f};
+    const ImU32 a = (ImU32)(232.f * std::max(0.f, std::min(1.f, alpha)));   // as translucent as the coverflow stage's mesh
+    const ImVec2 uvw = dl->_Data->TexUvWhitePixel;   // the white pixel: an untextured (vertex-coloured) mesh
+    dl->PrimReserve(9 * 9 * 6, 100);   // 81 quads, each two triangles (flow_background reserves the same)
+    const ImDrawIdx i0 = (ImDrawIdx)dl->_VtxCurrentIdx;
+    for (int j = 0; j < 10; ++j)
+        for (int i = 0; i < 10; ++i) {
+            const int ci = std::max(0, std::min(7, i - 1)), cj = std::max(0, std::min(7, j - 1));
+            dl->PrimWriteVtx(ImVec2(p0.x + cp[i] * W, p0.y + cp[j] * H), uvw, (grid[cj * 8 + ci] & 0x00FFFFFFu) | (a << 24));
+        }
+    ImDrawIdx* ix = dl->_IdxWritePtr;
+    int n = 0;
+    for (int j = 0; j < 9; ++j)
+        for (int i = 0; i < 9; ++i) {
+            const ImDrawIdx a0 = (ImDrawIdx)(i0 + j * 10 + i), b = (ImDrawIdx)(a0 + 1), c = (ImDrawIdx)(a0 + 10), d = (ImDrawIdx)(a0 + 11);
+            ix[n++] = a0; ix[n++] = b; ix[n++] = d; ix[n++] = a0; ix[n++] = d; ix[n++] = c;
+        }
+    dl->_IdxWritePtr += n;
+}
+
+void draw_game_backdrop(ImDrawList* dl, SDL_Texture* tex, int tw, int th, ImU32 c0, ImU32 c1, ImVec2 p0, ImVec2 p1, float art_brightness, float alpha) {
+    const float W = p1.x - p0.x, H = p1.y - p0.y;
+    if (W < 1.f || H < 1.f) return;
+    const float A = std::max(0.f, std::min(1.f, alpha));
+    dl->AddRectFilled(p0, p1, BG);   // always: never a hole when the art has not loaded yet
+    if (const uint32_t* grid = tex ? hubart::blur_colors(tex) : nullptr) {
+        blur_mesh(dl, grid, p0, p1, A);   // the cover's own colours, blurred
+    } else {
+        dl->AddRectFilledMultiColor(p0, p1, with_alpha(c0, A), with_alpha(c0, A), with_alpha(c1, A), with_alpha(c1, A));   // no art: the console's colours
+    }
+    if (tex) draw_art_bg(dl, tex, tw, th, p0, p1, 0.f, art_brightness, A);   // the cover itself, cropped to cover and dimmed
+    const float band = H * 0.22f;   // and the scrims that keep the page's text readable
+    vfade_round_rect(dl, p0, ImVec2(p1.x, p0.y + band), IM_COL32(0, 0, 0, 255), 0.f, 0, 0.f, with_alpha(IM_COL32(0, 0, 0, 150), A));
+    vfade_round_rect(dl, ImVec2(p0.x, p1.y - band), p1, IM_COL32(0, 0, 0, 255), 0.f, 0, with_alpha(IM_COL32(0, 0, 0, 190), A), 0.f);
+}
+
 } // namespace ui
 
 /* ---- RetroHub brand logo: the "Candy D-pad" (mirrors assets/brand/build_brand.py geometry in a 256 box) ---- */
