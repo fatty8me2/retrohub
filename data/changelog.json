@@ -1,6 +1,24 @@
 {
   "versions": [
     {
+      "version": "1.47.0",
+      "date": "2026-12-04",
+      "title": "Richer game pages",
+      "new": [
+        "Game pages have background art: a soft, darkened backdrop of the game's screenshot or cover behind the title",
+        "Review scores from several sources (Metacritic, OpenCritic, GameRankings, Famitsu, IGN, GameSpot, Edge and more, read from the game's Wikipedia article) show as colour-coded badges at the top of the About tab"
+      ],
+      "improved": [
+        "Xbox Series games now get a description, developer, publisher, release date and scores",
+        "Games without any cover art (such as GTA VI or brand-new Switch games) now use the cover image from their Wikipedia article",
+        "Every game page shows a description; when none is found online, a short factual line is shown instead of an empty space"
+      ],
+      "fixed": [
+        "The release year on a game's page now uses the date for that game's console, so The Legend of Zelda: Twilight Princess no longer says 2005",
+        "Developer names that exist only as a language-neutral entry (such as Rockstar Games) now show"
+      ]
+    },
+    {
       "version": "1.46.8",
       "date": "2026-12-04",
       "title": "GTA VI you installed yourself counts",
