@@ -14,6 +14,8 @@
 #include "hack_logic.h"
 
 #include <algorithm>
+#include <cctype>
+#include <cstdio>
 #include <cstring>
 #include <SDL.h>
 
@@ -60,6 +62,10 @@ const long long kMissRetrySeconds = 7LL * 24 * 3600;
 const long long kDatRefreshSeconds = 60LL * 24 * 3600;
 const long long kDatRetrySeconds = 120;                   // a DAT download that failed is tried again after this
 const long long kArtRetryMinSeconds = 30, kArtRetryMaxSeconds = 600;   // transient cover failures: 30 s, 60 s, ... up to 10 min
+const size_t kUrlMaxBytes = 8u << 20;                     // a fallback URL's image (set_fallback_url_provider): at most 8 MB
+const long long kUrlAskMaxSeconds = 60;                   // the provider is asked again after 1, 2, 4 ... at most 60 s while it has no URL
+const int kBackdropRadius = 3, kBackdropPasses = 3;       // the backdrop's blur at kBackdropMax px (about a Gaussian of sigma 3.5 px)
+#define RH_ART_UA "RetroHub (https://github.com/fatty8me2/retrohub)"
 
 struct Pixels {
     std::vector<unsigned char> rgba;
@@ -79,6 +85,11 @@ struct Slot {
     int fails = 0;
     std::string name;         // the art name that loaded ("Super Mario 64 (USA)", "gametdb:ALZE01:US", "nupicon:<id>"); audit only
     std::string err;          // why it failed (final or transient); audit only
+    bool want_url = false;    // every normal Boxart source missed for good: the fallback URL provider may be asked (ask_url)
+    long long url_ask_at = 0; // ... not before this unix second ("" from the provider: asked again later, never remembered)
+    int url_asks = 0;
+    std::string bad_url;      // the provider's last URL that failed for good: not fetched again while the provider keeps giving it
+    Kind from = Kind::Boxart; // a backdrop slot: the art it was made from
 };
 
 struct Job {
@@ -88,6 +99,9 @@ struct Job {
     std::string system;      // by_name
     std::string name;        // by_name
     Kind kind = Kind::Boxart;
+    std::string url;         // the fallback provider's URL (a Boxart / backdrop job whose normal sources all missed): only this is fetched
+    bool backdrop = false;   // make the game page's blurred background copy (Snap, Title, then Boxart)
+    bool boxart_ok = true;   // backdrop: the box art may be its source
 };
 
 struct Done {
@@ -96,6 +110,9 @@ struct Done {
     bool transient = false;   // failed because of the network (not a 404): worth another try later
     std::string name, err;
     Pixels px;
+    bool want_url = false;    // failed for good with no URL tried: the fallback URL provider may help
+    std::string bad_url;      // the URL job that failed for good
+    Kind from = Kind::Boxart; // backdrop: the art it was made from
 };
 
 SDL_Renderer* g_renderer = nullptr;
@@ -264,10 +281,13 @@ struct OfflineScope {
 };
 
 #if defined(_WIN32)
-/* status: HTTP status, or 0 for a transport failure. */
-bool http_get(const std::string& url, std::string* body, int* status, size_t max_bytes = 64u << 20) {
+/* status: HTTP status, or 0 for a transport failure. ctype: the response's Content-Type; too_big: the body passed max_bytes (then false). */
+bool http_get(const std::string& url, std::string* body, int* status, size_t max_bytes = 64u << 20, std::string* ctype = nullptr,
+              bool* too_big = nullptr) {
     *status = 0;
     body->clear();
+    if (ctype) ctype->clear();
+    if (too_big) *too_big = false;
     if (t_offline) { ++g_offline_refused; return false; }
     std::wstring wurl = widen(url);
     URL_COMPONENTS uc{};
@@ -286,7 +306,7 @@ bool http_get(const std::string& url, std::string* body, int* status, size_t max
     {
         std::lock_guard<std::mutex> l(ses_mu);
         if (!ses_h) {   // retried on the next request if opening failed
-            ses_h = WinHttpOpen(L"RetroHub", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
+            ses_h = WinHttpOpen(L"" RH_ART_UA, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,   // name + contact (Wikimedia's user-agent policy)
                                 WINHTTP_NO_PROXY_BYPASS, 0);
             if (ses_h) WinHttpSetTimeouts(ses_h, 5000, 5000, 10000, 20000);
         }
@@ -312,13 +332,19 @@ bool http_get(const std::string& url, std::string* body, int* status, size_t max
             if (WinHttpQueryHeaders(req, WINHTTP_QUERY_CUSTOM, L"Retry-After", ra, &rl, WINHTTP_NO_HEADER_INDEX)) secs = _wtoi(ra) > 0 ? _wtoi(ra) : 120;
             netgate::block(host_u8, secs);
         }
+        if (ctype) {
+            wchar_t ct[256] = {};
+            DWORD cl = sizeof ct - sizeof(wchar_t);
+            if (WinHttpQueryHeaders(req, WINHTTP_QUERY_CONTENT_TYPE, WINHTTP_HEADER_NAME_BY_INDEX, ct, &cl, WINHTTP_NO_HEADER_INDEX))
+                *ctype = winutil::to_utf8(std::wstring(ct, cl / sizeof(wchar_t)));
+        }
         ok = true;
         for (;;) {
             DWORD avail = 0;
             if (!WinHttpQueryDataAvailable(req, &avail)) { ok = false; break; }
             if (avail == 0) break;
             size_t old = body->size();
-            if (old + avail > max_bytes) { ok = false; break; }
+            if (old + avail > max_bytes) { ok = false; if (too_big) *too_big = true; break; }
             body->resize(old + avail);
             DWORD got = 0;
             if (!WinHttpReadData(req, &(*body)[old], avail, &got)) { ok = false; break; }
@@ -332,9 +358,12 @@ bool http_get(const std::string& url, std::string* body, int* status, size_t max
 }
 #else
 /* status: HTTP status, or 0 for a transport failure. macOS: plat::http (NSURLSession shares one session, proxies and the system certificate store). */
-bool http_get(const std::string& url, std::string* body, int* status, size_t max_bytes = 64u << 20) {
+bool http_get(const std::string& url, std::string* body, int* status, size_t max_bytes = 64u << 20, std::string* ctype = nullptr,
+              bool* too_big_out = nullptr) {
     *status = 0;
     body->clear();
+    if (ctype) ctype->clear();
+    if (too_big_out) *too_big_out = false;
     if (t_offline) { ++g_offline_refused; return false; }
     std::string host_u8;
     {   // scheme://host[:port]/path
@@ -349,7 +378,7 @@ bool http_get(const std::string& url, std::string* body, int* status, size_t max
     if (!netgate::acquire(host_u8)) return false;   // spaced per site, and blocked while a Retry-After runs
     plat::http::Request rq;
     rq.url = url;
-    rq.headers.push_back({"User-Agent", "RetroHub"});
+    rq.headers.push_back({"User-Agent", RH_ART_UA});
     rq.connect_timeout_ms = 5000;
     rq.timeout_ms = 20000;
     bool too_big = false;
@@ -360,6 +389,8 @@ bool http_get(const std::string& url, std::string* body, int* status, size_t max
     };
     plat::http::Response rs;
     const bool ok = plat::http::perform(rq, &rs) && !too_big;
+    if (too_big_out) *too_big_out = too_big;
+    if (ctype) { auto ct = rs.headers.find("content-type"); if (ct != rs.headers.end()) *ctype = ct->second; }
     *status = rs.status;
     if (rs.status == 429 || rs.status == 503) {
         int secs = 120;
@@ -766,6 +797,34 @@ bool load_image(const std::string& system, const std::string& name, Kind kind, P
     return true;
 }
 
+/* The fallback provider's URL (set_fallback_url_provider), cached as <system>/boxart/url_<hash>.png like any other box art. Not found,
+ * not a PNG / JPEG, over 8 MB or not decodable: remembered as a miss of THIS URL (misses.json, retried after a week). The network and
+ * HTTP errors other than 404 / 410 stay transient. */
+bool load_url_image(const std::string& system, const std::string& url, Pixels* px, std::string* err, std::string* png_path) {
+    if (!detail::fallback_url_ok(url)) { *err = "bad url"; return false; }
+    const std::string name = detail::url_art_name(url);
+    const std::string miss_id = std::string(kMissArt) + system + ":boxart:" + name;
+    fs::path file = P(g_cache + system + "/boxart/" + safe_file_name(name) + ".png");
+    if (png_path) *png_path = file.u8string();
+    std::string bytes;
+    if (read_file(file, &bytes) && decode_png(bytes, px)) return true;
+    if (is_missed(miss_id)) { *err = "known miss"; return false; }
+    int st = 0;
+    std::string ct;
+    bool big = false;
+    if (!http_get(url, &bytes, &st, kUrlMaxBytes, &ct, &big)) {
+        if (big) { record_miss(miss_id); *err = "too big (over 8 MB)"; return false; }
+        *err = "network error";
+        return false;
+    }
+    if (st == 404 || st == 410) { record_miss(miss_id); *err = "404 (no image at this URL)"; return false; }
+    if (st != 200) { *err = "HTTP " + std::to_string(st); return false; }
+    if (!detail::image_content_type_ok(ct)) { record_miss(miss_id); *err = "not an image (" + ct + ")"; return false; }
+    if (!decode_png(bytes, px)) { record_miss(miss_id); *err = "bad image"; return false; }
+    write_file_atomic(file, bytes);
+    return true;
+}
+
 /* ---------- worker ---------- */
 
 /* One job, start to finish: resolve the name, fetch / read the image. Shared by the worker thread and the headless tool.
@@ -775,6 +834,13 @@ bool run_job(const Job& j, Pixels* px, std::string* err, bool* transient, std::s
     std::string name = j.name;
     bool ok = true, unresolved = false;
     *transient = false;
+    if (!j.url.empty()) {   // the fallback provider's URL: every normal source already missed, so only this is fetched
+        if (how) *how = "url";
+        ok = load_url_image(sys, j.url, px, err, png_path);
+        if (ok && used) *used = detail::url_art_name(j.url);
+        *transient = !ok && (*err == "network error" || err->compare(0, 5, "HTTP ") == 0);
+        return ok;
+    }
     if (j.kind == Kind::FullCover) {   // GameTDB only, by product code (Wii U: by title through the GameTDB index)
         if (j.by_name || !gametdb::has_fullcover(sys)) { *err = "no full cover for this system"; return false; }
         std::string libretro;
@@ -856,6 +922,52 @@ bool run_job(const Job& j, Pixels* px, std::string* err, bool* transient, std::s
     return ok;
 }
 
+/* A backdrop job: the first art that loads of the in-game screenshot, the title screen and the box art (or the provider's URL), made into
+ * the small blurred copy here on the worker. *from = the art used. Transient when nothing loaded and one of them failed for want of a
+ * network. */
+bool run_backdrop(const Job& j, Pixels* out, std::string* err, bool* transient, Kind* from, std::string* used) {
+    Pixels src;
+    bool ok = false;
+    *transient = false;
+    if (!j.url.empty()) {
+        Job b = j;
+        b.kind = Kind::Boxart;
+        b.backdrop = false;
+        ok = run_job(b, &src, err, transient, nullptr, nullptr, used);
+        *from = Kind::Boxart;
+    } else {
+        for (Kind k : {Kind::Snap, Kind::Title, Kind::Boxart}) {
+            if (k == Kind::Boxart && !j.boxart_ok) break;
+            Job b = j;
+            b.kind = k;
+            b.backdrop = false;
+            std::string e;
+            bool tr = false;
+            if (run_job(b, &src, &e, &tr, nullptr, nullptr, used)) {
+                ok = true;
+                *from = k;
+                err->clear();
+                *transient = false;
+                break;
+            }
+            *transient = *transient || tr;
+            *err = std::string(kind_name(k)) + ": " + e;
+        }
+    }
+    if (!ok) return false;
+    std::vector<unsigned char> px;
+    int w = 0, h = 0;
+    if (!detail::make_backdrop(src.rgba.data(), src.w, src.h, kBackdropMax, kBackdropRadius, kBackdropPasses, &px, &w, &h)) {
+        *err = "no visible pixel";
+        *transient = false;
+        return false;
+    }
+    out->rgba = std::move(px);
+    out->w = w;
+    out->h = h;
+    return true;
+}
+
 void worker_main() {
     t_may_download = true;   // this thread may fetch a GameTDB database when a Wii U / Switch title has to be mapped (once; the UI thread never does)
     for (;;) {
@@ -877,9 +989,14 @@ void worker_main() {
         d.id = j.id;
         std::string err, how;
         bool transient = false;
-        d.ok = run_job(j, &d.px, &err, &transient, &how, nullptr, &d.name);
+        if (j.backdrop) d.ok = run_backdrop(j, &d.px, &err, &transient, &d.from, &d.name);
+        else d.ok = run_job(j, &d.px, &err, &transient, &how, nullptr, &d.name);
         d.transient = !d.ok && transient;
         d.err = err;
+        if (!d.ok && !transient) {   // failed for good: a URL that did not work, or (no URL tried yet) the provider may know one
+            if (!j.url.empty()) d.bad_url = j.url;
+            else d.want_url = !j.by_name && (j.backdrop ? j.boxart_ok : j.kind == Kind::Boxart);
+        }
         std::lock_guard<std::mutex> l(g_mu);
         g_done.push_back(std::move(d));
     }
@@ -922,6 +1039,36 @@ SDL_Texture* lookup_or_queue(Job&& j, int* w, int* h) {
     }
     g_cv.notify_one();
     return nullptr;
+}
+
+UrlProvider g_url_provider;   // UI thread only (set_fallback_url_provider)
+
+/* A slot whose every normal source missed for good, seen again by the UI: ask the fallback URL provider (at most once per back-off step:
+ * 1, 2, 4 ... 60 s) and queue its URL. "" is never remembered, so a provider whose lookup finishes later answers on a later call. A URL that
+ * already failed for good for this slot is not fetched again. UI thread. */
+void ask_url(Slot& s, const std::string& id, const hub::GameEntry& g, Kind kind, bool backdrop, bool boxart_ok) {
+    if (!s.want_url || s.st != State::Failed || !g_url_provider) return;
+    const long long now = now_s();
+    if (now < s.url_ask_at) return;
+    ++s.url_asks;
+    s.url_ask_at = now + std::min(kUrlAskMaxSeconds, 1LL << std::min(s.url_asks - 1, 6));
+    const std::string url = g_url_provider(g);
+    if (url.empty() || url == s.bad_url || !detail::fallback_url_ok(url)) return;
+    Job j;
+    j.id = id;
+    j.game = g;
+    j.kind = kind;
+    j.url = url;
+    j.backdrop = backdrop;
+    j.boxart_ok = boxart_ok;
+    s.st = State::Pending;
+    s.want_url = false;
+    s.retry_at = 0;
+    {
+        std::lock_guard<std::mutex> l(g_mu);
+        g_jobs.push_back(std::move(j));
+    }
+    g_cv.notify_one();
 }
 
 } // namespace
@@ -982,6 +1129,8 @@ void pump() {
                 ++s.fails;
                 s.retry_at = now_s() + wait;
             }
+            if (!d.bad_url.empty()) s.bad_url = d.bad_url;
+            if (d.want_url || !d.bad_url.empty()) s.want_url = true;   // the fallback URL provider is asked when this slot is drawn again (ask_url)
             continue;
         }
         SDL_Texture* t = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, d.px.w, d.px.h);
@@ -989,7 +1138,7 @@ void pump() {
         SDL_UpdateTexture(t, nullptr, d.px.rgba.data(), d.px.w * 4);
         SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
         SDL_SetTextureScaleMode(t, SDL_ScaleModeLinear);
-        s.tex = t; s.w = d.px.w; s.h = d.px.h; s.st = State::Ready; s.name = d.name; g_lru.touch(d.id);
+        s.tex = t; s.w = d.px.w; s.h = d.px.h; s.st = State::Ready; s.name = d.name; s.from = d.from; s.want_url = false; g_lru.touch(d.id);
         s.avg = hubtheme::average_saturated(d.px.rgba.data(), d.px.w, d.px.h, 4);
         s.has_blur = blur8(d.px.rgba.data(), d.px.w, d.px.h, (unsigned char*)s.blur);   // false = no visible pixel: no blur
     }
@@ -1058,11 +1207,41 @@ SDL_Texture* get(const hub::GameEntry& game, Kind kind, int* w, int* h) {
             g_lru.touch(it->first);
             return it->second.tex;
         }
+        if (it->second.want_url) { ask_url(it->second, it->first, game, kind, false, true); return nullptr; }   // last resort: the provider's URL
         if (!(it->second.st == State::Failed && it->second.retry_at && now_s() >= it->second.retry_at)) return nullptr;
     }
     j.game = game;
     return lookup_or_queue(std::move(j), w, h);
 }
+
+SDL_Texture* backdrop(const hub::GameEntry& game, int* w, int* h, Kind* from, bool queue, bool boxart) {
+    if (!g_enabled.load() || !g_renderer || !g_inited) return nullptr;
+    const std::string id = game.key + (boxart ? "|bd" : "|bd0");
+    auto it = g_slots.find(id);
+    if (it != g_slots.end()) {
+        Slot& s = it->second;
+        if (s.st == State::Ready) {
+            if (w) *w = s.w;
+            if (h) *h = s.h;
+            if (from) *from = s.from;
+            g_lru.touch(it->first);
+            return s.tex;
+        }
+        if (!queue) return nullptr;
+        if (s.want_url) { ask_url(s, id, game, Kind::Boxart, true, boxart); return nullptr; }
+        if (!(s.st == State::Failed && s.retry_at && now_s() >= s.retry_at)) return nullptr;
+    }
+    if (!queue) return nullptr;
+    Job j;
+    j.id = id;
+    j.game = game;
+    j.kind = Kind::Boxart;
+    j.backdrop = true;
+    j.boxart_ok = boxart;
+    return lookup_or_queue(std::move(j), w, h);
+}
+
+void set_fallback_url_provider(UrlProvider provider) { g_url_provider = std::move(provider); }
 
 SDL_Texture* get_by_name(const std::string& system_short, const std::string& nointro_name, Kind kind, int* w, int* h) {
     if (!g_enabled.load() || nointro_name.empty() || kind == Kind::FullCover) return nullptr;
@@ -1105,6 +1284,7 @@ SDL_Texture* get_ghost(const std::string& system_short, const std::string& key, 
     j.kind = kind;
     auto it = g_slots.find(j.id);
     if (it == g_slots.end() || it->second.st == State::Failed) j.game = ghost_entry(system_short, key, catalog_id, title, hint);
+    if (it != g_slots.end() && it->second.want_url) { ask_url(it->second, it->first, j.game, kind, false, true); return nullptr; }   // last resort: the provider's URL
     return lookup_or_queue(std::move(j), w, h);
 }
 
@@ -1199,6 +1379,124 @@ bool fetch_decode_cached(const std::string& system_short, const std::string& noi
 }
 
 int offline_refused_count() { return g_offline_refused.load(); }
+
+bool make_backdrop(const unsigned char* rgba, int w, int h, int max_side, int radius, int passes, std::vector<unsigned char>* out,
+                   int* ow, int* oh) {
+    if (!rgba || w <= 0 || h <= 0 || !out) return false;
+    const double sc = std::min(1.0, (double)std::max(1, max_side) / (double)std::max(w, h));
+    const int nw = std::max(1, (int)(w * sc + 0.5)), nh = std::max(1, (int)(h * sc + 0.5));
+    std::vector<float> buf((size_t)nw * nh * 4, 0.f);   // premultiplied r, g, b and alpha (0..1)
+    double tr = 0.0, tg = 0.0, tb = 0.0, ta = 0.0;
+    for (int y = 0; y < nh; ++y) {   // area average
+        const int y0 = (int)((long long)y * h / nh), y1 = std::max(y0 + 1, (int)((long long)(y + 1) * h / nh));
+        for (int x = 0; x < nw; ++x) {
+            const int x0 = (int)((long long)x * w / nw), x1 = std::max(x0 + 1, (int)((long long)(x + 1) * w / nw));
+            double r = 0.0, g = 0.0, b = 0.0, a = 0.0;
+            int n = 0;
+            for (int yy = y0; yy < y1 && yy < h; ++yy)
+                for (int xx = x0; xx < x1 && xx < w; ++xx) {
+                    const unsigned char* p = rgba + ((size_t)yy * w + xx) * 4;
+                    const double al = p[3] / 255.0;
+                    r += p[0] * al; g += p[1] * al; b += p[2] * al; a += al;
+                    ++n;
+                }
+            float* o = &buf[((size_t)y * nw + x) * 4];
+            if (n) { o[0] = (float)(r / n); o[1] = (float)(g / n); o[2] = (float)(b / n); o[3] = (float)(a / n); }
+            tr += r; tg += g; tb += b; ta += a;
+        }
+    }
+    if (ta <= 0.0) return false;
+    const float mr = (float)(tr / ta), mg = (float)(tg / ta), mb = (float)(tb / ta);
+    for (size_t i = 0; i < (size_t)nw * nh; ++i) {   // opaque: what was see-through shows the picture's mean colour
+        float* o = &buf[i * 4];
+        const float k = 1.f - o[3];
+        o[0] += k * mr; o[1] += k * mg; o[2] += k * mb; o[3] = 1.f;
+    }
+    if (radius > 0) {   // separable box blurs, edges clamped; three passes come close to a Gaussian
+        std::vector<float> line((size_t)std::max(nw, nh) * 3);
+        const float inv = 1.f / (float)(2 * radius + 1);
+        auto blur_line = [&](float* base, int len, size_t stride) {
+            for (int i = 0; i < len; ++i) for (int c = 0; c < 3; ++c) line[(size_t)i * 3 + c] = base[(size_t)i * stride + c];
+            auto at = [&](int i, int c) { return line[(size_t)std::max(0, std::min(len - 1, i)) * 3 + c]; };
+            for (int c = 0; c < 3; ++c) {
+                float sum = 0.f;
+                for (int k = -radius; k <= radius; ++k) sum += at(k, c);
+                for (int i = 0; i < len; ++i) {
+                    base[(size_t)i * stride + c] = sum * inv;
+                    sum += at(i + radius + 1, c) - at(i - radius, c);
+                }
+            }
+        };
+        for (int p = 0; p < std::max(1, passes); ++p) {
+            for (int y = 0; y < nh; ++y) blur_line(&buf[(size_t)y * nw * 4], nw, 4);
+            for (int x = 0; x < nw; ++x) blur_line(&buf[(size_t)x * 4], nh, (size_t)nw * 4);
+        }
+    }
+    out->assign((size_t)nw * nh * 4, 255);
+    for (size_t i = 0; i < (size_t)nw * nh; ++i)
+        for (int c = 0; c < 3; ++c) (*out)[i * 4 + c] = (unsigned char)std::max(0.f, std::min(255.f, buf[i * 4 + c] + 0.5f));
+    if (ow) *ow = nw;
+    if (oh) *oh = nh;
+    return true;
+}
+
+namespace {
+std::string lower_copy(std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; }
+}
+
+bool fallback_url_ok(const std::string& url) {
+    if (url.size() < 12 || url.size() > 2048) return false;
+    if (lower_copy(url.substr(0, 8)) != "https://") return false;
+    for (unsigned char c : url)
+        if (c <= 0x20 || c == 0x7F || c == '\\' || c == '"' || c == '<' || c == '>' || c == '`') return false;
+    const size_t end = url.find_first_of("/?#", 8);
+    const std::string auth = url.substr(8, end == std::string::npos ? std::string::npos : end - 8);
+    if (auth.empty() || auth.find('@') != std::string::npos) return false;   // no user info
+    std::string host = auth;
+    const size_t colon = auth.find(':');
+    if (colon != std::string::npos) {
+        const std::string port = auth.substr(colon + 1);
+        if (port.empty() || port.size() > 5) return false;
+        for (char c : port) if (!std::isdigit((unsigned char)c)) return false;
+        host = auth.substr(0, colon);
+    }
+    host = lower_copy(host);
+    if (host.empty() || host.size() > 253 || host.front() == '.' || host.back() == '.' || host.front() == '-' || host.back() == '-') return false;
+    if (host.find("..") != std::string::npos || host.find('.') == std::string::npos) return false;
+    for (char c : host) if (!(std::isalnum((unsigned char)c) || c == '.' || c == '-')) return false;
+    const std::string tld = host.substr(host.rfind('.') + 1);   // a name, not an IP address: the last label has a letter
+    bool letter = false;
+    for (char c : tld) letter = letter || std::isalpha((unsigned char)c);
+    if (!letter) return false;
+    if (host == "localhost" || (host.size() > 10 && host.compare(host.size() - 10, 10, ".localhost") == 0)) return false;
+    return true;
+}
+
+bool image_content_type_ok(const std::string& content_type) {
+    std::string t = lower_copy(content_type.substr(0, content_type.find(';')));
+    while (!t.empty() && std::isspace((unsigned char)t.back())) t.pop_back();
+    size_t a = 0;
+    while (a < t.size() && std::isspace((unsigned char)t[a])) ++a;
+    t.erase(0, a);
+    return t == "image/png" || t == "image/jpeg" || t == "image/jpg" || t == "image/pjpeg";
+}
+
+std::string url_art_name(const std::string& url) {
+    uint64_t h = 1469598103934665603ull;
+    for (unsigned char c : url) { h ^= c; h *= 1099511628211ull; }
+    char b[24];
+    std::snprintf(b, sizeof b, "%016llx", (unsigned long long)h);
+    return std::string("url:") + b;
+}
+
+bool fetch_url(const std::string& system_short, const std::string& url, int* w, int* h, std::string* err, std::string* png_path) {
+    Pixels px;
+    std::string e;
+    const bool ok = load_url_image(system_short, url, &px, &e, png_path);
+    if (ok) { if (w) *w = px.w; if (h) *h = px.h; }
+    else if (err) *err = e;
+    return ok;
+}
 
 bool fetch_decode(const std::string& system_short, const std::string& nointro_name, Kind kind, int* w, int* h,
                   std::string* err, std::string* png_path) {

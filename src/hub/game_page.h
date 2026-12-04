@@ -9,8 +9,11 @@
  *
  * The layout (game_page_layout.h has the sizing rules):
  *   header (pinned)  cover, title, facts, one play-time line; Play (default focus), Play Online or why not, More (a menu with every
- *                    secondary action), Close (Overlay only); the notices; the tab bar (LB / RB, mouse, D-pad + A)
- *   body (scrolls)   the shown tab, at a readable width; About starts with the play-time stats strip and the description
+ *                    secondary action), Close (Overlay only); the notices; the tab bar (LB / RB, mouse, D-pad + A). Behind it the
+ *                    game's soft background art (hubart::backdrop: its screenshot, title screen or box art, blurred on the art worker),
+ *                    toned down and faded into the page by the tab bar (game_page_layout.h backdrop_look)
+ *   body (scrolls)   the shown tab, at a readable width; About starts with the play-time stats strip, the review scores (a row of
+ *                    badges coloured by score, score_logic.h) and the description (or the built-in blurb, or the factual line)
  *   footer (pinned)  Overlay only: the controller / keyboard hints (the desk's hints are in the hub's own footer)
  *
  * The pieces draw into whatever window or child the caller has begun and never open, close or size a window themselves; leaving the
@@ -90,7 +93,8 @@ void draw_cover(Ctx& c, ImDrawList* dl, ImVec2 a0, ImVec2 a1);   // box art (or 
 std::string facts_line(const Ctx& c);                            // "Nintendo 64 · 1-4 players · Online · 1999"
 std::string play_time_line(Ctx& c);                              // "4.5 hours played · Last played: Today" or "Not played yet"
 bool draw_play_time(Ctx& c, float w);                            // the full stats strip, at most w wide; false = never played (nothing drawn)
-void draw_description(Ctx& c);                                   // short description (More / Less) or the built-in blurb
+bool draw_ratings(Ctx& c, float w);                              // the review scores as a row of badges (wraps at w); false = none (nothing drawn)
+void draw_description(Ctx& c);                                   // short description (More / Less), else the built-in blurb, else the factual line
 void draw_notices(Ctx& c);                                       // archive / encryption / keys warnings, Kanto how-to
 
 /* ---- tabs ---- */
@@ -141,6 +145,8 @@ struct View {
     double key_at = -1e9;          // when `key` last changed (the pane's heavy facts wait pagecache::kSettleSecs after it; the first game: at once)
     std::string settled_key;       // the last game the pane settled on (trace "gamepage-settled")
     bool short_pane = false;       // the desk pane is short (game_page_layout.h pane_short_h): set by the desk before each draw
+    std::string bd_key;            // the game the backdrop below belongs to
+    float bd_alpha = 0.f;          // the backdrop fades in when its art arrives (a game whose backdrop is ready shows it at once)
 };
 
 void view_reset(View& v);   // the next draw opens the page afresh (Overlay: every time it opens)

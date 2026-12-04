@@ -562,6 +562,15 @@ Four programs can play a Switch game. The per-game setting `switch.runner` picks
   - Every request for a game's page (Y / I, a tile, "...", the palette, Surprise me, a hack's Versions row ...) sets `A.show_details`;
     `draw_details_modal` hands it to `desk_show_game_page` (select the game in the list, focus Play in the pane) when the desk's Library
     page is showing, and opens the full-window page otherwise.
+  - **Header backdrop**: behind the pinned header (cover to tab bar) the game's own art, blurred and darkened: `hubart::backdrop` (Snap,
+    else Title, else Boxart; a custom cover skips Boxart) makes a small (<= `kBackdropMax` 192 px) box-blurred texture on the art worker, so
+    a frame only draws one quad. The tint and the scrim that fades it into the page come from `game_page_layout.h` `backdrop_look` (the
+    Light theme keeps the art brighter and the scrim stronger). The pane asks for a backdrop job only when `pagecache::may_read()` (not
+    while the list cursor races); a ready one shows at once, a late one fades in. No art: a soft wash of the tile colours.
+  - **Review scores** (`draw_ratings`, About tab, above the description): one badge per source (`gameinfo::rating_chips`, at most 8;
+    `HUB_SHOT_RATINGS` fakes them), coloured green / amber / red by the score normalised to 0-100 (`score_logic.h`: `x/10`, `x/100`,
+    `x/40`, stars, letter grades, bare numbers by source); the badge shows the source's own text. The description falls back to the
+    built-in blurb, then to `gameinfo::generated_description` (`gameinfo_ui_fallback_line`), so every page has one.
 
 ## All Games layouts (`libview_ui.cpp`, `libview_logic.h`)
 - **Six layouts** (`LibLayout` in `libview_logic.h`), switched by the icon cells next to the Sort chip (saved: `Settings::lib_layout` grid | list | compact | showcase | shelf | cases; the default is Cases):
@@ -588,6 +597,11 @@ Four programs can play a Switch game. The per-game setting `switch.runner` picks
   hint, then US, EN, JA (ids with region letter A/O look in 8 folders). Cache: `art\<sys>\<kind>\`; JPEG bytes are stored under the same
   `.png` name (the decoder sniffs content). One request at a time per host, GameTDB >= 0.5 s apart, 429 / Retry-After honoured, misses
   remembered.
+- **Fallback cover URL** (`hubart::set_fallback_url_provider`): when every Boxart source failed for good (and for a backdrop, Snap and
+  Title too), the provider is asked on the UI thread for an https image URL for that game. "" is never remembered (asked again with a
+  1, 2, 4 ... 60 s backoff, so a provider whose data arrives later still works); a URL is fetched on the art worker (https only, image/png
+  or image/jpeg, <= 8 MB), cached as `art\<sys>\boxart\url_<hash>.png`, and a bad one is remembered per URL (`misses.json`) and not
+  fetched again while the provider keeps returning it. Pure checks: `hubart::detail::fallback_url_ok`, `image_content_type_ok`.
 - **GameTDB database** (`gametdb.*`): the official `*tdb.zip` downloads, parsed once into `art\tdb\tdb_<db>.tsv` (refreshed after 60 days). Used for Wii U/Switch ids and as the description fallback (`gameinfo::resolve_description`).
 - **Descriptions**: `gameinfo_prefetch(e, urgent)` queues a lookup (`gameinfo_queue.h`: urgent first, deduplicated); once the library loads, every game trickles through the one worker (stops offline for 5 min or when "Download cover art" is off). `gameinfo_generation()` ticks when a result lands. No description anywhere -> `gameinfo::generated_description` (facts only, `CaseInfo.desc_generated`).
 - **Online record** (`gameinfo::resolve_online`, cached as `<data>\gameinfo\<sys>_<title>.json`, `kCacheRev` 3): Wikidata (platform-matched item; deprecated statements ignored; the release year prefers dates qualified for our platform) + the Wikipedia summary (description, lead image: `image_url` / `image_w` / `image_h`, https raster only, never an SVG) + the article's wikitext, whose `{{Video game reviews}}` table (`parse_review_scores`, pure; our platform's column or line, else the first) supplies the review scores; Wikidata's scores only fill outlets the table lacks (`merge_ratings`). `rating_chips` lists aggregates (Metacritic, OpenCritic, GameRankings) before outlets. `gameinfo_image_url(e)` (UI thread only) answers from memory or has the worker read the cached record; never blocks. A bump of `kCacheRev` makes every older record look itself up again ONCE. Fixtures: `gameinfo_record <empty dir> "sys|title"` (live; prunes entities to the parsed claims and wikitext to the review templates), then copy the files a test needs into `src\hub\testdata\gameinfo\`.

@@ -179,6 +179,59 @@ inline AboutCols about_columns(float avail, float u) {
     return c;
 }
 
+/* ---- backdrop: the game's soft background art behind the header (game_page_view.cpp draw_backdrop) ---- */
+
+/* How the art is toned down so the header text stays readable: the art is drawn at `art_bright` (1 = as it is), then the sheet's own
+ * background colour lies over it, `scrim_top` opaque at the top edge, `scrim_mid` at `mid_t` of the band, fully opaque at the band's
+ * bottom (the tab bar), so the art fades into the page. A light theme washes the art out (light scrim) instead of darkening it.
+ * The scrim is two layers, so no edge of one meets the other mid-band (a seam shows there): a rounded one over the whole band, rising in
+ * a straight line through (mid_t, scrim_mid) to scrim_end_a(), and a plain one from nothing at mid_t to opaque at the bottom. */
+struct BackdropLook {
+    float art_bright = 0.74f;
+    float scrim_top = 0.30f, scrim_mid = 0.58f, mid_t = 0.55f;
+};
+inline BackdropLook backdrop_look(bool light_theme) {
+    BackdropLook l;
+    if (light_theme) { l.art_bright = 1.f; l.scrim_top = 0.52f; l.scrim_mid = 0.72f; }
+    return l;
+}
+/* The first (whole-band) layer's opacity at the band's bottom. */
+inline float backdrop_scrim_end_a(const BackdropLook& l) {
+    const float m = std::max(1e-4f, l.mid_t);
+    return std::max(0.f, std::min(1.f, l.scrim_top + (l.scrim_mid - l.scrim_top) / m));
+}
+/* The scrim's opacity at t (0 = the band's top, 1 = its bottom): the two layers over each other. */
+inline float backdrop_scrim_at(const BackdropLook& l, float t) {
+    t = std::max(0.f, std::min(1.f, t));
+    const float a = std::min(1.f, l.scrim_top + (backdrop_scrim_end_a(l) - l.scrim_top) * t);
+    const float b = t <= l.mid_t ? 0.f : (t - l.mid_t) / std::max(1e-4f, 1.f - l.mid_t);
+    return 1.f - (1.f - a) * (1.f - b);
+}
+/* Is a colour light (perceived luminance over one half)? Packed like IM_COL32 (r | g << 8 | b << 16). */
+inline bool is_light_color(unsigned int col) {
+    const float r = (float)(col & 0xFF), g = (float)((col >> 8) & 0xFF), b = (float)((col >> 16) & 0xFF);
+    return (0.299f * r + 0.587f * g + 0.114f * b) > 127.5f;
+}
+/* The part of a tw x th image that fills a bw x bh band without stretching (cropped, never letterboxed): uv0 / uv1 in 0..1. focus_y picks
+ * which horizontal slice of a tall image shows (0 = its top, 0.5 = the middle). */
+struct Uv { float u0 = 0.f, v0 = 0.f, u1 = 1.f, v1 = 1.f; };
+inline Uv backdrop_uv(float tw, float th, float bw, float bh, float focus_y) {
+    Uv r;
+    if (tw <= 0.f || th <= 0.f || bw <= 0.f || bh <= 0.f) return r;
+    const float img = tw / th, band = bw / bh;
+    if (img > band) {   // wider than the band: a centred vertical slice
+        const float fw = band / img;
+        r.u0 = (1.f - fw) * 0.5f;
+        r.u1 = r.u0 + fw;
+    } else {            // taller: a horizontal slice around focus_y
+        const float fh = img / band;
+        const float c = std::max(fh * 0.5f, std::min(1.f - fh * 0.5f, focus_y));
+        r.v0 = c - fh * 0.5f;
+        r.v1 = r.v0 + fh;
+    }
+    return r;
+}
+
 /* ---- hosts ---- */
 
 /* What differs between the two hosts. The full-window page is modal: it has Close and a footer with the controller hints (it covers
