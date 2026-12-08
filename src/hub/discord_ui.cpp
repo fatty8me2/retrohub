@@ -15,6 +15,8 @@ struct DiscordUi {
     int64_t play_start = 0;
     int64_t hub_start = 0;
     std::string play_title;
+    std::string cover;          // the playing game's cover address ("" = none found yet)
+    double cover_next = 0;      // ask again for a missing cover from this ImGui time
 } D;
 
 const char* console_key(hub::System s) {
@@ -45,12 +47,26 @@ hubdiscord::Presence build() {
         p.playing = true;
         p.title = A.proc_title;
         for (auto& g : A.lib)
-            if (g.title == A.proc_title) { p.console = hub::console_name(g); p.console_key = console_key(g.system); break; }
+            if (g.title == A.proc_title) {
+                p.console = hub::console_name(g);
+                p.console_key = console_key(g.system);
+                /* cover: the box art's public address, else the game info's picture; looked up again every 5 s while there is none */
+                if (D.play_title != A.proc_title) { D.cover.clear(); D.cover_next = 0; }
+                if (D.cover.empty() && ImGui::GetTime() >= D.cover_next) {
+                    D.cover_next = ImGui::GetTime() + 5.0;
+                    std::string u = hubart::boxart_source_url(g);
+                    if (u.rfind("https://", 0) != 0) u = gameinfo_image_url(g);
+                    if (u.rfind("https://", 0) == 0 && u.size() <= 256) D.cover = u;   // Discord rejects asset strings over 256 characters
+                }
+                p.image_url = D.cover;
+                break;
+            }
         if (p.title.empty()) p.playing = false;
         if (p.playing && D.play_title != p.title) { D.play_title = p.title; D.play_start = (int64_t)std::time(nullptr); }
         p.start_unix = D.play_start;
     } else {
         D.play_title.clear();
+        D.cover.clear();
     }
     if (A.in_room && !A.code.empty()) {
         p.in_room = true;

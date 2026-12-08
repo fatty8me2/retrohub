@@ -747,8 +747,10 @@ bool load_image(const std::string& system, const std::string& name, Kind kind, P
     std::vector<std::string> urls = hm::thumb_urls(system, (int)kind, name);
     if (urls.empty()) { *err = "unsupported system"; return false; }
     int st = 0;
+    std::string got;   // the URL the image came from (written beside the cache file: Discord presence shows the cover by its public address)
     for (const std::string& url : urls) {   /* 404 on one repo: try the next (gbc -> gb) */
         if (!http_get(url, &bytes, &st)) { *err = "network error"; return false; }
+        got = url;
         if (st != 404) break;
     }
     if (st == 404 && name.compare(0, 8, "gametdb:") != 0) {   /* the DAT name has no thumbnail: look for the same game in the repo's real file list */
@@ -767,17 +769,17 @@ bool load_image(const std::string& system, const std::string& name, Kind kind, P
             std::string u = hm::thumb_url(ts, (int)kind, alt);
             if (u.empty()) continue;
             if (!http_get(u, &bytes, &st)) { *err = "network error"; return false; }
-            if (st != 404) { urls.assign(1, u); break; }
+            if (st != 404) { urls.assign(1, u); got = u; break; }
         }
     }
     if (st == 404) { record_miss(miss_id); *err = "404 (no art for this name)"; return false; }
     /* libretro-thumbnails stores some entries (e.g. the "(Rev 2)" 3DS boxarts) as git symlinks: raw.githubusercontent
      * serves the link text (a few dozen bytes, "Other Name.png") instead of an image. Follow it up to twice. */
-    for (int hop = 0; hop < 2 && st == 200 && !urls.empty() && bytes.size() < 400 && !(bytes.size() > 4 && bytes.compare(1, 3, "PNG") == 0); ++hop) {
+    for (int hop = 0; hop < 2 && st == 200 && !got.empty() && bytes.size() < 400 && !(bytes.size() > 4 && bytes.compare(1, 3, "PNG") == 0); ++hop) {
         std::string target = bytes;
         while (!target.empty() && (target.back() == '\n' || target.back() == '\r' || target.back() == ' ')) target.pop_back();
         if (target.size() < 5 || target.compare(target.size() - 4, 4, ".png") != 0) break;
-        std::string base = urls.back();
+        std::string base = got;
         base.resize(base.rfind('/'));   // directory of the link
         while (target.compare(0, 3, "../") == 0) { target.erase(0, 3); base.resize(base.rfind('/')); }
         std::string enc;
@@ -787,13 +789,14 @@ bool load_image(const std::string& system, const std::string& name, Kind kind, P
             enc += "/" + hm::url_encode(target.substr(a, b - a));
             a = b + 1;
         }
-        urls.back() = base + enc;
-        if (!http_get(urls.back(), &bytes, &st)) { *err = "network error"; return false; }
+        got = base + enc;
+        if (!http_get(got, &bytes, &st)) { *err = "network error"; return false; }
     }
     if (st == 404) { record_miss(miss_id); *err = "404 (no art for this name)"; return false; }
     if (st != 200) { *err = "HTTP " + std::to_string(st); return false; }
     if (!decode_png(bytes, px, cap_w, cap_h)) { *err = "bad image"; return false; }
     write_file_atomic(file, bytes);
+    if (got.rfind("https://", 0) == 0) { fs::path src = file; src += ".src"; write_file_atomic(src, got); }
     return true;
 }
 
@@ -1297,6 +1300,23 @@ SlotInfo slot_info(const std::string& id) {
     r.w = s.w; r.h = s.h; r.name = s.name; r.err = s.err;
     r.transient = s.st == State::Failed && s.retry_at != 0;
     return r;
+}
+
+std::string boxart_source_url(const hub::GameEntry& game) {
+    auto it = g_slots.find(slot_id(game.key, Kind::Boxart));
+    if (it == g_slots.end() || it->second.st != State::Ready) return "";
+    const std::string& name = it->second.name;
+    if (name.empty() || name.compare(0, 8, "nupicon:") == 0) return "";   // the package's own icon: no public address
+    if (name.compare(0, 4, "url:") == 0) {   // the fallback provider's picture: the provider still names it
+        const std::string u = g_url_provider ? g_url_provider(game) : std::string();
+        return detail::fallback_url_ok(u) && detail::url_art_name(u) == name ? u : std::string();
+    }
+    const std::string sys = hub::system_short(game.system);
+    std::string src;
+    fs::path file = P(g_cache + sys + "/boxart/" + safe_file_name(name) + ".png.src");
+    if (read_file(file, &src) && src.rfind("https://", 0) == 0 && src.size() <= 2048 && src.find_first_of("\r\n\"\\ ") == std::string::npos) return src;
+    if (name.compare(0, 8, "gametdb:") == 0) return "";   // cached before the source was written: which region folder served it is unknown
+    return hm::thumb_url(sys, (int)Kind::Boxart, name);   // cached before the source was written: libretro-thumbnails' address for the name
 }
 
 std::string catalog_id_for(const std::string& system_short, const std::string& title) {

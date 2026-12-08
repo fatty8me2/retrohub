@@ -59,6 +59,10 @@ std::string game_slot_id(const std::string& key, Kind kind);
 std::string ghost_slot_id(const std::string& system_short, const std::string& key, const std::string& title, Kind kind);
 SlotInfo slot_info(const std::string& slot_id);
 
+/* The public https address the game's box art was downloaded from (Discord Rich Presence shows the cover by URL), "" when the box art
+ * is not loaded yet, is the game package's own icon, or its address is unknown. UI thread; reads one tiny file (<cache>.png.src). */
+std::string boxart_source_url(const hub::GameEntry& game);
+
 /* The catalog id the loose title match gives a game of that console ("" = none): the rule ghost art uses, so the ghost list can drop games you own. */
 std::string catalog_id_for(const std::string& system_short, const std::string& title);
 

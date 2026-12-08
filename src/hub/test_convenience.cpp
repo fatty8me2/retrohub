@@ -42,7 +42,8 @@ static void test_discord() {
     Presence idle;
     CHECK(activity_json(on, idle, 7, "n", id).empty());                     // nothing to show
     std::string a = activity_json(on, p, 7, "n", id);
-    CHECK(a.find("\\\"Smash\\\"") != std::string::npos && a.find("\"size\":[2,4]") != std::string::npos && a.find("console_n64") != std::string::npos);
+    CHECK(a.find("\\\"Smash\\\"") != std::string::npos && a.find("\"size\":[2,4]") != std::string::npos && a.find("console_n64") == std::string::npos);
+    CHECK(a.find("\"large_image\":\"retrohub-1024\"") != std::string::npos && a.find("small_image") == std::string::npos);   // no console art uploaded: the logo, no badge
     CHECK(a.find("start\":1700000000") != std::string::npos);
     CHECK(a.find("XYZ") == std::string::npos && a.find("ABC") == std::string::npos && a.find("buttons") == std::string::npos);   // Join is its own opt-in
     Opts joinOnly; joinOnly.join = true;                                    // join toggle without the master switch
@@ -52,13 +53,18 @@ static void test_discord() {
     Presence nolink = p; nolink.invite_url = "http://insecure";
     CHECK(!may_join_button(join, nolink));
     p.image_url = "https://img.test/cover.png";
-    CHECK(activity_json(on, p, 7, "n", id).find("https://img.test/cover.png") != std::string::npos);
+    std::string cv = activity_json(on, p, 7, "n", id);
+    CHECK(cv.find("\"large_image\":\"https://img.test/cover.png\"") != std::string::npos);
+    CHECK(cv.find("\"small_image\":\"retrohub-1024\",\"small_text\":\"Nintendo 64\"") != std::string::npos);   // cover + logo badge naming the console
+    CHECK(console_asset("n64") == "retrohub-1024" && console_asset("") == "retrohub-1024" && asset_uploaded("retrohub-1024") && !asset_uploaded("retrohub"));
+    Presence roomOnly = p; roomOnly.playing = false;   // in a room, no game: the logo even if a stale cover address is set
+    CHECK(activity_json(on, roomOnly, 7, "n", id).find("img.test") == std::string::npos);
 
     Presence br; br.browsing = true; br.start_unix = 1700000123;
     std::string c = activity_json(on, br, 7, "n", id);
     CHECK(c.find("Browsing the library") != std::string::npos);
     CHECK(c.find("start\":1700000123") != std::string::npos);
-    CHECK(c.find("\"large_image\":\"retrohub\"") != std::string::npos);
+    CHECK(c.find("\"large_image\":\"retrohub-1024\"") != std::string::npos);
     CHECK(c.find("party") == std::string::npos);
     CHECK(activity_json(off, br, 7, "n", id).empty());
 }

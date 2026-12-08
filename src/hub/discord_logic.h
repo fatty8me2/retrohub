@@ -8,9 +8,14 @@
 
 namespace hubdiscord {
 
-/* RetroHub Discord application (discord.com/developers/applications). Console art is uploaded there under the keys in console_asset().
- * An invalid id (not 17-20 digits) turns presence off entirely. */
+/* RetroHub Discord application (discord.com/developers/applications). An invalid id (not 17-20 digits) turns presence off entirely. */
 constexpr const char* kClientId = "1579953513025380535";
+
+/* Art assets uploaded to that application (Rich Presence > Art Assets). A key Discord does not have shows as a blank square, so only
+ * names listed here are ever sent. Check with: GET https://discord.com/api/v10/oauth2/applications/<kClientId>/assets
+ * To add console badges, upload "console_n64", "console_gba", ... and list them here. */
+constexpr const char* kLogoAsset = "retrohub-1024";
+constexpr const char* kUploadedAssets[] = {"retrohub-1024"};
 
 enum Op : uint32_t { Handshake = 0, Frame = 1, Close = 2, Ping = 3, Pong = 4 };
 
@@ -65,11 +70,17 @@ struct Presence {
 
 struct Opts { bool enabled = false; bool join = false; };
 
-/* Asset key uploaded to the Discord application for each console (fallback "retrohub"). */
+inline bool asset_uploaded(const std::string& key) {
+    for (const char* a : kUploadedAssets) if (key == a) return true;
+    return false;
+}
+
+/* Asset key for a console: "console_<key>" when that art is uploaded, otherwise the RetroHub logo. */
 inline std::string console_asset(const std::string& console_key) {
     std::string k;
     for (char c : console_key) k += (char)std::tolower((unsigned char)c);
-    return k.empty() ? "retrohub" : "console_" + k;
+    const std::string key = "console_" + k;
+    return !k.empty() && asset_uploaded(key) ? key : std::string(kLogoAsset);
 }
 
 /* Presence gate. Presence is sent only when the user has it on, an application id is configured, and there is something to show. */
@@ -93,9 +104,16 @@ inline std::string activity_json(const Opts& o, const Presence& p, int pid, cons
     std::string state = p.playing ? p.console : p.in_room ? std::string("Waiting to play") : std::string();
     if (!state.empty()) a += ",\"state\":\"" + esc(state) + "\"";
     if ((p.playing || p.browsing) && p.start_unix > 0) a += ",\"timestamps\":{\"start\":" + std::to_string(p.start_unix) + "}";
-    std::string large = p.image_url.rfind("https://", 0) == 0 ? p.image_url : console_asset(p.console_key);
+    /* Large: the game's cover (https, Discord loads it through its media proxy), else the console art, else the logo.
+     * Small: the console badge (logo when no console art is uploaded) under a cover, or the logo under console art. */
+    const bool cover = p.playing && p.image_url.rfind("https://", 0) == 0;
+    const std::string con = console_asset(p.console_key);
+    const std::string large = cover ? p.image_url : p.playing ? con : std::string(kLogoAsset);
     a += ",\"assets\":{\"large_image\":\"" + esc(large) + "\",\"large_text\":\"" + esc(p.playing ? p.title : std::string("RetroHub")) + "\"";
-    if (large != console_asset(p.console_key)) a += ",\"small_image\":\"" + esc(console_asset(p.console_key)) + "\",\"small_text\":\"" + esc(p.console) + "\"";
+    if (p.playing && large != kLogoAsset) {
+        const std::string badge = cover ? con : std::string(kLogoAsset);
+        a += ",\"small_image\":\"" + esc(badge) + "\",\"small_text\":\"" + esc(badge == kLogoAsset && !cover ? std::string("RetroHub") : (p.console.empty() ? std::string("RetroHub") : p.console)) + "\"";
+    }
     a += "}";
     if (p.in_room && p.party_size > 0 && p.party_max >= p.party_size)
         a += ",\"party\":{\"id\":\"retrohub-party\",\"size\":[" + std::to_string(p.party_size) + "," + std::to_string(p.party_max) + "]}";

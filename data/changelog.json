@@ -1,6 +1,20 @@
 {
   "versions": [
     {
+      "version": "1.47.1",
+      "date": "2026-12-08",
+      "title": "Discord shows what you're playing",
+      "new": [
+        "Your Discord profile shows what you're playing in RetroHub: the game, its console and how long you've played, plus \"Browsing the library\" while you're in the menus. It's on for everyone; turn it off in Settings > Online"
+      ],
+      "improved": [
+        "Discord shows the game's cover art, with the RetroHub logo as a small badge naming the console"
+      ],
+      "fixed": [
+        "Discord no longer shows blank pictures in place of the RetroHub logo"
+      ]
+    },
+    {
       "version": "1.47.0",
       "date": "2026-12-04",
       "title": "Richer game pages",
