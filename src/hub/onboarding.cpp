@@ -397,7 +397,7 @@ void wizard_window() {
             } else if (button("Allow online play", ImVec2(ui::sp(24.f), ui::sp(5.5f)), true, true, ui::Icon::Globe)) netprobe_start();
             ImGui::Dummy(ImVec2(0, ui::sp(1.5f)));
             if (ImGui::Checkbox("Show what I'm playing on Discord", &A.st.discord_presence)) mark_dirty();
-            text_wrapped_disabled("Optional and off by default. Only used when Discord is running; you can add a Join button later in Settings > Online.");
+            text_wrapped_disabled("On by default. Only used when Discord is running; you can turn it off or add a Join button later in Settings > Online.");
             break;
         }
         case Step::Done: {

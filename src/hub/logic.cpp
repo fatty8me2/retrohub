@@ -137,6 +137,7 @@ std::string settings_to_json(const Settings& s) {
       << "  \"share_games\": " << (s.share_games ? "true" : "false") << ",\n"
       << "  \"show_friend_games\": " << (s.show_friend_games ? "true" : "false") << ",\n"
       << "  \"friend_games_v\": 1,\n"
+      << "  \"discord_v\": 1,\n"
       << "  \"menu_sounds_v\": 1,\n"
       << "  \"pack_links\": \"" << json::escape(s.pack_links) << "\",\n"
       << "  \"share_playtime\": " << (s.share_playtime ? "true" : "false") << ",\n"
@@ -258,6 +259,7 @@ bool settings_from_json(const std::string& text, Settings* out) {
     out->auto_friend = json_bool(j, "auto_friend", out->auto_friend);
     out->notify_online = json_bool(j, "notify_online", out->notify_online);
     out->discord_presence = json_bool(j, "discord_presence", out->discord_presence);
+    if (j.num("discord_v", 0) < 1) out->discord_presence = true;
     out->discord_join = json_bool(j, "discord_join", out->discord_join);
     out->net_probe_done = json_bool(j, "net_probe_done", out->net_probe_done);
     out->share_games = json_bool(j, "share_games", out->share_games);

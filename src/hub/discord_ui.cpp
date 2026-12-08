@@ -1,5 +1,5 @@
 /* Discord Rich Presence: builds the presence from the hub's state once a second and hands it to the pipe thread.
- * Opt-in: Settings > Online, off by default. The Join button is a second opt-in (it shares the room code with Discord friends). */
+ * On by default (Settings > Online to turn off). The Join button is a second opt-in (it shares the room code with Discord friends). */
 #include "convenience.h"
 #include "discord_logic.h"
 #include "invite.h"
@@ -13,6 +13,7 @@ struct DiscordUi {
     unsigned nonce = 0;
     std::string last_key;
     int64_t play_start = 0;
+    int64_t hub_start = 0;
     std::string play_title;
 } D;
 
@@ -28,6 +29,12 @@ const char* console_key(hub::System s) {
         case hub::System::WiiU: return "wiiu";
         case hub::System::NDS: return "nds";
         case hub::System::PS2: return "ps2";
+        case hub::System::PS1: return "ps1";
+        case hub::System::NES: return "nes";
+        case hub::System::SNES: return "snes";
+        case hub::System::PSP: return "psp";
+        case hub::System::Switch: return "switch";
+        case hub::System::Xbox: return "xbox";
         default: return "";
     }
 }
@@ -51,6 +58,11 @@ hubdiscord::Presence build() {
         p.party_size = (int)room_members().size();
         p.party_max = std::max(p.party_size, 4);
         p.invite_url = U(invite_web_link(std::wstring(A.code.begin(), A.code.end()), std::wstring(A.st.name.begin(), A.st.name.end())));
+    }
+    if (!p.playing && !p.in_room) {
+        if (D.hub_start == 0) D.hub_start = (int64_t)std::time(nullptr);
+        p.browsing = true;
+        p.start_unix = D.hub_start;
     }
     return p;
 }
@@ -84,7 +96,7 @@ void discord_settings_ui() {
     ImGui::Dummy(ImVec2(0, sp(0.5f)));
     settings_label("Discord");
     if (ImGui::Checkbox("Show what I'm playing on Discord", &A.st.discord_presence)) mark_dirty();
-    text_wrapped_disabled("Your Discord profile shows the game, the console, how long you have played and the party size. Off by default. "
+    text_wrapped_disabled("Your Discord profile shows the game, the console, how long you have played and the party size. On by default; it also shows when you are browsing the library. "
                           "Nothing is shared unless Discord is running on this PC.");
     ImGui::BeginDisabled(!A.st.discord_presence);
     if (ImGui::Checkbox("Add a Join button for my room", &A.st.discord_join)) mark_dirty();

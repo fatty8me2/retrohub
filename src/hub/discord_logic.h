@@ -1,5 +1,5 @@
 #pragma once
-/* Discord Rich Presence over the local IPC pipe: frame encoding, handshake / SET_ACTIVITY JSON and the opt-in gate. Pure.
+/* Discord Rich Presence over the local IPC pipe: frame encoding, handshake / SET_ACTIVITY JSON and the presence gate. On by default, user can turn it off. Pure.
  * No SDK: frames are  u32 opcode (LE) | u32 length (LE) | UTF-8 JSON.  Transport lives in discord_ipc.cpp. */
 #include <cctype>
 #include <cstdint>
@@ -57,7 +57,7 @@ inline int decode_frame(const std::string& buf, uint32_t* op, std::string* json)
 inline std::string handshake_json(const std::string& client_id) { return "{\"v\":1,\"client_id\":\"" + esc(client_id) + "\"}"; }
 
 struct Presence {
-    bool playing = false, in_room = false;
+    bool playing = false, in_room = false, browsing = false;   // browsing: hub open, no game, no room
     std::string title, console, room_code, invite_url, image_url, console_key;
     int party_size = 0, party_max = 0;
     int64_t start_unix = 0;
@@ -72,9 +72,9 @@ inline std::string console_asset(const std::string& console_key) {
     return k.empty() ? "retrohub" : "console_" + k;
 }
 
-/* Opt-in gate. Presence is sent only when the user turned it on, an application id is configured, and there is something to show. */
+/* Presence gate. Presence is sent only when the user has it on, an application id is configured, and there is something to show. */
 inline bool may_publish(const Opts& o, const Presence& p, const std::string& client_id = kClientId) {
-    return o.enabled && client_id_valid(client_id) && (p.playing || p.in_room);
+    return o.enabled && client_id_valid(client_id) && (p.playing || p.in_room || p.browsing);
 }
 /* The Join button shares the room code with Discord friends: its own toggle, and only for a real room with an https invite link. */
 inline bool may_join_button(const Opts& o, const Presence& p) {
@@ -89,10 +89,10 @@ inline std::string clear_json(int pid, const std::string& nonce) {
 inline std::string activity_json(const Opts& o, const Presence& p, int pid, const std::string& nonce, const std::string& client_id = kClientId) {
     if (!may_publish(o, p, client_id)) return "";
     std::string a = "{";
-    a += "\"details\":\"" + esc(p.playing ? p.title : std::string("In a RetroHub room")) + "\"";
-    std::string state = p.playing ? p.console : std::string("Waiting to play");
+    a += "\"details\":\"" + esc(p.playing ? p.title : p.in_room ? std::string("In a RetroHub room") : std::string("Browsing the library")) + "\"";
+    std::string state = p.playing ? p.console : p.in_room ? std::string("Waiting to play") : std::string();
     if (!state.empty()) a += ",\"state\":\"" + esc(state) + "\"";
-    if (p.playing && p.start_unix > 0) a += ",\"timestamps\":{\"start\":" + std::to_string(p.start_unix) + "}";
+    if ((p.playing || p.browsing) && p.start_unix > 0) a += ",\"timestamps\":{\"start\":" + std::to_string(p.start_unix) + "}";
     std::string large = p.image_url.rfind("https://", 0) == 0 ? p.image_url : console_asset(p.console_key);
     a += ",\"assets\":{\"large_image\":\"" + esc(large) + "\",\"large_text\":\"" + esc(p.playing ? p.title : std::string("RetroHub")) + "\"";
     if (large != console_asset(p.console_key)) a += ",\"small_image\":\"" + esc(console_asset(p.console_key)) + "\",\"small_text\":\"" + esc(p.console) + "\"";

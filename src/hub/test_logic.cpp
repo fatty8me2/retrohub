@@ -1187,6 +1187,14 @@ int main() {
             Settings rt;
             CHECK(settings_from_json(settings_to_json(off), &rt) && !rt.show_friend_games);   // saving writes the marker
         }
+        {   // discord_v migration: an old file with false is switched on once; a marked file keeps false
+            Settings m;
+            CHECK(settings_from_json("{\"discord_presence\": false}", &m) && m.discord_presence);
+            CHECK(settings_from_json("{\"discord_presence\": false, \"discord_v\": 1}", &m) && !m.discord_presence);
+            Settings off; off.discord_presence = false;
+            Settings rt;
+            CHECK(settings_from_json(settings_to_json(off), &rt) && !rt.discord_presence);   // saving writes the marker
+        }
         CHECK(ask_host_toast_title("Mia", "Mario Kart 64") == "Mia wants to play Mario Kart 64 - host a room?");
         /* in-game toasts: off by default; an old settings file (no migration flag) that had it on is forced off exactly once */
         CHECK(!Settings().notify_in_game);

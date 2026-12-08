@@ -53,6 +53,14 @@ static void test_discord() {
     CHECK(!may_join_button(join, nolink));
     p.image_url = "https://img.test/cover.png";
     CHECK(activity_json(on, p, 7, "n", id).find("https://img.test/cover.png") != std::string::npos);
+
+    Presence br; br.browsing = true; br.start_unix = 1700000123;
+    std::string c = activity_json(on, br, 7, "n", id);
+    CHECK(c.find("Browsing the library") != std::string::npos);
+    CHECK(c.find("start\":1700000123") != std::string::npos);
+    CHECK(c.find("\"large_image\":\"retrohub\"") != std::string::npos);
+    CHECK(c.find("party") == std::string::npos);
+    CHECK(activity_json(off, br, 7, "n", id).empty());
 }
 
 static void test_diag() {
