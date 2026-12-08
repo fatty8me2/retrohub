@@ -31,14 +31,14 @@ static void test_discord() {
     CHECK(decode_frame(f, &op, &j) == 15 && op == Frame && j == "{\"a\":1}");
     CHECK(decode_frame(std::string("\x09\0\0\0\0\0\0\0", 8), &op, &j) == -1);
     CHECK(handshake_json("123") == "{\"v\":1,\"client_id\":\"123\"}");
-    CHECK(!client_id_valid(kClientId) && client_id_valid("123456789012345678") && !client_id_valid("12a456789012345678"));
+    CHECK(client_id_valid(kClientId) && !client_id_valid("REPLACE_WITH_DISCORD_APPLICATION_ID") && client_id_valid("123456789012345678") && !client_id_valid("12a456789012345678"));
 
     const std::string id = "123456789012345678";
     Presence p; p.playing = true; p.title = "Super \"Smash\" Bros."; p.console = "Nintendo 64"; p.console_key = "n64"; p.start_unix = 1700000000;
     p.in_room = true; p.room_code = "ABC-1"; p.invite_url = "https://example.test/j/XYZ"; p.party_size = 2; p.party_max = 4;
     Opts off; Opts on; on.enabled = true; Opts join; join.enabled = join.join = true;
     CHECK(activity_json(off, p, 7, "n", id).empty());                       // off by default: nothing is built, so nothing is sent
-    CHECK(activity_json(on, p, 7, "n", kClientId).empty());                 // placeholder id: nothing
+    CHECK(activity_json(on, p, 7, "n", "REPLACE_WITH_DISCORD_APPLICATION_ID").empty());   // placeholder id: nothing
     Presence idle;
     CHECK(activity_json(on, idle, 7, "n", id).empty());                     // nothing to show
     std::string a = activity_json(on, p, 7, "n", id);

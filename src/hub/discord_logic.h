@@ -8,9 +8,9 @@
 
 namespace hubdiscord {
 
-/* OWNER ACTION: create an application at https://discord.com/developers/applications, paste its Application ID here
- * (digits only) and upload the art assets named in console_asset(). While this is the placeholder nothing is ever sent. */
-constexpr const char* kClientId = "REPLACE_WITH_DISCORD_APPLICATION_ID";
+/* RetroHub Discord application (discord.com/developers/applications). Console art is uploaded there under the keys in console_asset().
+ * An invalid id (not 17-20 digits) turns presence off entirely. */
+constexpr const char* kClientId = "1579953513025380535";
 
 enum Op : uint32_t { Handshake = 0, Frame = 1, Close = 2, Ping = 3, Pong = 4 };
 
