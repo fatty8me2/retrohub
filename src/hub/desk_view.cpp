@@ -2,11 +2,11 @@
  *
  *   [ icon sidebar ][ list column              ]|[ (setup banner while it applies: pane_banner)  ]
  *                   [ search box               ]|[ game page (game_page.h, SheetHost::Pane)     ]
- *                   [ Sort: Title A-Z  [F][?][..]]|[ cover  title / facts / play time   Play More  ]
+ *                   [ Sort: Title A-Z  [F][View][?][..]]|[ cover  title / facts / play time   Play More  ]
  *                   [ health chip / filters line ]|[ About  Saves  Screenshots  Settings           ]
  *                   [ Recent             5  -  ]|[ the tab, scrolling                           ]
  *                   [   game rows              ]|[ (Settings tab: the help strip of the focused row) ]
- *                   [ Add games  | Coverflow   ]|
+ *                   [ Add games                ]|
  *                                               ^ the divider: drag it to change the list width (hub.json desk_list_w)
  *
  * The list is ONE focusable item: the cursor row, the groups and the scrolling are ours (desk_logic.h), so the pad / keyboard moves are
@@ -19,8 +19,8 @@
  * layouts. Friends' games you do not own are greyed rows in their console group; A opens the same friend-game view as Traditional.
  * Selection follows the cursor (A.sel_game), so every library shortcut keeps working: Y / I and right-click move the focus into the
  * pane, X / F favourites, R3 / S adds to a shelf. Enter / A / double-click plays through play_entry_anim, exactly like the game page's
- * Play. The Coverflow button shows Traditional's Cases carousel (All Games, Cases layout) full-window; B there comes back here with the
- * carousel's game selected. Colours are theme tokens only. Nothing here animates on its own once the list has stopped scrolling. */
+ * Play. The toolbar's View button picks how games are shown, including the desk itself; B in Traditional comes back here with the
+ * selected game. Colours are theme tokens only. Nothing here animates on its own once the list has stopped scrolling. */
 #include "desk_view.h"
 #include "desk_logic.h"
 #include "game_page.h"
@@ -747,7 +747,7 @@ void toolbar(const ImRect& tr) {
     const float h = tr.GetHeight(), gap = sp(0.75f);
     float x = tr.Max.x - h;
     ImGui::PushItemFlag(ImGuiItemFlags_NoNavDefaultFocus, true);
-    /* right to left: More, Surprise me, Filters; the Sort chip takes what is left */
+    /* right to left: More, Surprise me, Filters, View (the picker's icon button); the Sort chip takes what is left */
     const ImRect more_r(ImVec2(x, tr.Min.y), ImVec2(x + h, tr.Max.y));
     const bool more_open = ImGui::IsPopupOpen("##desk_more");
     ImGui::SetCursorScreenPos(more_r.Min);
@@ -766,6 +766,12 @@ void toolbar(const ImRect& tr) {
                     [](ImDrawList* dl, ImVec2 c, ImU32 col) { glyph_filter(dl, c, sp(0.3f), col); }))
         ImGui::OpenPopup("##desk_filter");
     popup_below("##desk_filter", fr, filter_menu);
+    x -= gap + h;   // View: the same picker as the top bar and Settings, icon only
+    const ImRect vr(ImVec2(x, tr.Min.y), ImVec2(x + h, tr.Max.y));
+    if (tool_button("desk_view", vr.Min, h, false, "View: Library desk\nPick how your games are shown",
+                    [](ImDrawList* dl, ImVec2 c, ImU32 col) { lib_view_glyph(dl, c, sp(2.6f), hubui::ViewPick::Desk, col); }))
+        ImGui::OpenPopup("##desk_view");
+    popup_below("##desk_view", vr, lib_view_menu);
     sort_chip(ImRect(tr.Min, ImVec2(x - gap, tr.Max.y)));
     ImGui::PopItemFlag();
 }
@@ -1020,8 +1026,9 @@ void draw_list(const ImRect& vp) {
 }
 
 /* Coverflow: Traditional's Cases carousel (All Games, Cases layout), full-window, through its own entry: the saved All Games layout is
- * set to Cases while it shows and put back when it closes (B, its menu's Home tab, another page). desk_pre_frame notices the close. */
-void open_coverflow() {
+ * set to Cases while it shows and put back when it closes (B, its menu's Home tab, another page). desk_pre_frame notices the close.
+ * No button opens it any more (the footer's Coverflow button became the toolbar's View button); the desk keeps it reachable. */
+[[maybe_unused]] void open_coverflow() {
     if (A.lib.empty() && A.ghosts.empty()) return;
     D.cf_prev = A.st.lib_layout;
     D.cf_open = true;
@@ -1042,47 +1049,30 @@ void close_coverflow() {
     shot_trace("desk-coverflow", "closed " + A.sel_game);
 }
 
-/* The buttons under the list: Add games and Coverflow (labelled while they fit, else Coverflow keeps its picture and a tooltip). */
+/* The buttons under the list: Add games (full width; the Coverflow button was replaced by the toolbar's View button). */
 void footer_buttons(const ImRect& ar) {
-    const bool cf = !(A.lib.empty() && A.ghosts.empty());
-    const float gap = sp(1.f);
-    ImFont* f = ImGui::GetFont();
-    const float fs = ImGui::GetFontSize();
-    const float need_add = f->CalcTextSizeA(fs, FLT_MAX, 0.f, "Add games").x + sp(2.25f) + sp(1.f) + sp(2.f);
-    const float need_cf = f->CalcTextSizeA(fs, FLT_MAX, 0.f, "Coverflow").x + sp(3.f);
-    const bool cf_label = cf && ar.GetWidth() - gap >= need_add + need_cf;
-    const float cf_w = !cf ? 0.f : cf_label ? std::max(need_cf, (ar.GetWidth() - gap) * 0.5f) : ar.GetHeight() * 1.3f;
-    const float add_w = ar.GetWidth() - (cf ? cf_w + gap : 0.f);
     ImGui::SetCursorScreenPos(ar.Min);
     ImGui::PushID("desk_add");
     ImGui::PushItemFlag(ImGuiItemFlags_NoNavDefaultFocus, true);
-    if (ui::button("Add games", ImVec2(add_w, ar.GetHeight()), A.lib.empty(), true, ui::Icon::Plus)) { shot_trace("desk-add-games", ""); add_games_open(); }
+    if (ui::button("Add games", ImVec2(ar.GetWidth(), ar.GetHeight()), A.lib.empty(), true, ui::Icon::Plus)) { shot_trace("desk-add-games", ""); add_games_open(); }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Copy your own game files into RetroHub, or add a folder");
     if (A.lib.empty() && A.scanned_once && !A.scanning && A.nav_seed && !ImGui::GetIO().WantTextInput) { A.nav_seed = false; focus_item_here(false); }   // nothing to list: the pad starts here (while loading the seed waits for the list)
-    if (cf) {
-        ImGui::SetCursorScreenPos(ImVec2(ar.Max.x - cf_w, ar.Min.y));
-        const bool pressed = ui::button(cf_label ? "Coverflow###desk_cf" : "###desk_cf", ImVec2(cf_w, ar.GetHeight()));
-        const bool hov = ImGui::IsItemHovered(), foc = ImGui::IsItemFocused() && ImGui::GetIO().NavVisible;
-        if (!cf_label) glyph_cases(ImGui::GetWindowDrawList(), (ImGui::GetItemRectMin() + ImGui::GetItemRectMax()) * 0.5f, ar.GetHeight() * 0.17f, hov || foc ? ui::TEXT : ui::TEXT2);
-        if (hov || (foc && !cf_label)) ImGui::SetTooltip(cf_label ? "Browse your games as game cases on the whole screen" : "Coverflow: browse your games as game cases on the whole screen");
-        if (pressed) open_coverflow();
-    }
     ImGui::PopItemFlag();
     ImGui::PopID();
 }
 
-/* "You can switch back in Settings": once, after the Home card's Try it, until closed or the page changes. */
+/* "New: pick another view with the View button above the list": once, after the Home card's Try it, until closed or the page changes. */
 float switch_note_h(float w) {
     if (A.st.desk_switch_note) { A.st.desk_switch_note = false; mark_dirty(); D.note_on = true; shot_trace("desk-note", "shown"); }
     if (!D.note_on) return 0.f;
-    const int lines = (int)ui::wrap_lines(ui::F.cap, ui::F.cap->FontSize, "You can switch back to Traditional in Settings.", w - sp(4.f), 2).size();
+    const int lines = (int)ui::wrap_lines(ui::F.cap, ui::F.cap->FontSize, "New: pick another view with the View button above the list.", w - sp(4.f), 2).size();
     return (float)lines * ui::F.cap->FontSize * 1.3f + sp(1.5f);
 }
 void switch_note(const ImRect& r) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     dl->AddRectFilled(r.Min, r.Max, ui::with_alpha(ui::ACCENT, 0.12f), sp(1.f));
     float y = r.Min.y + sp(0.75f);
-    for (const std::string& ln : ui::wrap_lines(ui::F.cap, ui::F.cap->FontSize, "You can switch back to Traditional in Settings.", r.GetWidth() - sp(4.f), 2)) {
+    for (const std::string& ln : ui::wrap_lines(ui::F.cap, ui::F.cap->FontSize, "New: pick another view with the View button above the list.", r.GetWidth() - sp(4.f), 2)) {
         dl->AddText(ui::F.cap, ui::F.cap->FontSize, ImVec2(r.Min.x + sp(1.f), y), ui::TEXT, ln.c_str());
         y += ui::F.cap->FontSize * 1.3f;
     }
@@ -1556,6 +1546,7 @@ void desk_shot_seed() {
 
 void desk_try_card() {
     if (desk_layout_on() || A.st.desk_card_done || !A.st.setup_done) return;   // answered, or a new install still in setup
+    return;   // the View button replaced the card: the desk is a view in one picker, nothing to "try"
     if (A.proc || game_active() || session_active() || wizard_state() != -1) return;   // never while a game or session runs
     const char* title = "Try the new Library desk layout";
     const char* body = "Your games in a list, with the selected game always open beside it.";

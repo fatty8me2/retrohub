@@ -1,6 +1,8 @@
-/* hub_desk_test: the Library desk list model (desk_logic.h) and the "ui_layout" / "desk_groups" settings round-trip. */
+/* hub_desk_test: the Library desk list model (desk_logic.h), the "ui_layout" / "desk_groups" settings round-trip and the
+ * View picker (view_pick_logic.h). */
 #include "desk_logic.h"
 #include "logic.h"
+#include "view_pick_logic.h"
 
 #include <cstdio>
 #include <string>
@@ -29,22 +31,26 @@ static std::string row_text(const Model& m, const std::vector<Game>& games, int 
 int main() {
     /* ---- setting values ---- */
     CHECK(normalize_layout("desk") == "desk" && normalize_layout("traditional") == "traditional");
-    CHECK(normalize_layout("") == "traditional" && normalize_layout("Desk") == "traditional" && normalize_layout("grid") == "traditional");
+    CHECK(normalize_layout("") == "desk" && normalize_layout("Desk") == "desk" && normalize_layout("grid") == "desk");
     CHECK(is_desk("desk") && !is_desk("traditional") && !is_desk(""));
     {
         hubui::Settings d;
-        CHECK(d.ui_layout == "traditional" && d.desk_groups.empty());
-        hubui::Settings old;   // a file from before the setting existed: Traditional
-        CHECK(hubui::settings_from_json("{\"name\": \"x\"}", &old) && old.ui_layout == "traditional");
+        CHECK(d.ui_layout == "desk" && d.desk_groups.empty() && d.desk_default_v1);
+        hubui::Settings old;   // a file from before the setting existed: the one-time migration moves it to the Library desk
+        CHECK(hubui::settings_from_json("{\"name\": \"x\"}", &old) && old.ui_layout == "desk" && old.desk_card_done && old.desk_switch_note);
+        hubui::Settings trad;   // Traditional picked before the marker existed: moved to the desk once
+        CHECK(hubui::settings_from_json("{\"ui_layout\": \"traditional\"}", &trad) && trad.ui_layout == "desk" && trad.desk_card_done && trad.desk_switch_note);
+        hubui::Settings keep;   // the marker saved: a later pick sticks
+        CHECK(hubui::settings_from_json("{\"ui_layout\": \"traditional\", \"desk_default_v1\": true}", &keep) && keep.ui_layout == "traditional");
         hubui::Settings bad;
-        CHECK(hubui::settings_from_json("{\"ui_layout\": \"sideways\"}", &bad) && bad.ui_layout == "traditional");
+        CHECK(hubui::settings_from_json("{\"ui_layout\": \"sideways\"}", &bad) && bad.ui_layout == "desk");
         hubui::Settings s;
         s.ui_layout = "desk";
         s.desk_groups = "n64=0,recent=1";
         hubui::Settings r;
         CHECK(hubui::settings_from_json(hubui::settings_to_json(s), &r) && r.ui_layout == "desk" && r.desk_groups == "n64=0,recent=1");
         s.ui_layout = "traditional";
-        CHECK(hubui::settings_from_json(hubui::settings_to_json(s), &r) && r.ui_layout == "traditional");
+        CHECK(hubui::settings_from_json(hubui::settings_to_json(s), &r) && r.ui_layout == "traditional");   // the round trip writes desk_default_v1: it sticks
         /* the desk's own keys: list width, cursor, scroll, the Try it card and the switch-back note */
         CHECK(d.desk_list_w == 0 && d.desk_sel.empty() && d.desk_scroll == 0.f && !d.desk_card_done && !d.desk_switch_note);
         s.desk_list_w = 44;
@@ -59,8 +65,20 @@ int main() {
         CHECK(hubui::settings_from_json("{\"desk_list_w\": 500, \"desk_scroll\": -4}", &w) && w.desk_list_w == 80 && w.desk_scroll == 0.f);
         CHECK(hubui::settings_from_json("{\"desk_list_w\": 3}", &w) && w.desk_list_w == 26);
         CHECK(hubui::settings_from_json("{\"desk_list_w\": -2}", &w) && w.desk_list_w == 0);
-        hubui::Settings old2;   // a file from before these keys: Normal width, the card not answered yet
-        CHECK(hubui::settings_from_json("{\"ui_layout\": \"desk\"}", &old2) && old2.desk_list_w == 0 && !old2.desk_card_done && !old2.desk_switch_note);
+        hubui::Settings old2;   // a file from before these keys: Normal width; the one-time migration still moves it to the desk
+        CHECK(hubui::settings_from_json("{\"ui_layout\": \"desk\"}", &old2) && old2.desk_list_w == 0 && old2.desk_card_done && old2.desk_switch_note);
+    }
+    {   // the View picker (view_pick_logic.h)
+        using hubui::ViewPick;
+        CHECK(hubui::view_pick_current("desk", "grid") == ViewPick::Desk);
+        CHECK(hubui::view_pick_current("traditional", "cases") == ViewPick::Cases);
+        CHECK(hubui::view_pick_current("traditional", "nonsense") == ViewPick::Grid);
+        for (int i = 0; i < hubui::kViewPicks; ++i) {
+            ViewPick v = (ViewPick)i;
+            if (v != ViewPick::Desk) CHECK(hubui::view_pick_from_layout(hubui::view_pick_layout(v)) == v);
+            CHECK(hubui::view_pick_name(v) && *hubui::view_pick_name(v));
+            CHECK(hubui::view_pick_blurb(v) && *hubui::view_pick_blurb(v));
+        }
     }
     {   // "group|key" text of the remembered cursor
         CHECK(format_ref(RowRef{"n64", "n64:a|b"}) == "n64|n64:a|b" && format_ref(RowRef{"gc", ""}) == "gc|" && format_ref(RowRef()).empty());

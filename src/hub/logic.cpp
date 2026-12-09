@@ -115,6 +115,7 @@ std::string settings_to_json(const Settings& s) {
       << "  \"desk_scroll\": " << (double)s.desk_scroll << ",\n"
       << "  \"desk_card_done\": " << (s.desk_card_done ? "true" : "false") << ",\n"
       << "  \"desk_switch_note\": " << (s.desk_switch_note ? "true" : "false") << ",\n"
+      << "  \"desk_default_v1\": " << (s.desk_default_v1 ? "true" : "false") << ",\n"
       << "  \"option_sections\": \"" << json::escape(s.option_sections) << "\",\n"
       << "  \"show_friends\": " << (s.show_friends ? "true" : "false") << ",\n"
       << "  \"tv_start\": " << (s.tv_start ? "true" : "false") << ",\n"
@@ -226,7 +227,7 @@ bool settings_from_json(const std::string& text, Settings* out) {
     out->rom_cache_limit_gb = std::max(0, std::min(100000, (int)j.num("rom_cache_limit_gb", out->rom_cache_limit_gb)));
     out->download_art = json_bool(j, "download_art", out->download_art);
     out->sidebar_mode = std::max(0, std::min(2, (int)j.num("sidebar_mode", out->sidebar_mode)));
-    out->ui_layout = j.str("ui_layout", out->ui_layout) == "desk" ? "desk" : "traditional";   // anything else (or nothing) is Traditional
+    out->ui_layout = j.str("ui_layout", out->ui_layout) == "traditional" ? "traditional" : "desk";   // the Library desk is the default: anything else (or nothing) reads as desk
     out->desk_groups = j.str("desk_groups", out->desk_groups);
     {   // Library desk list: 0 = Normal, otherwise 26..80 units (an out-of-range value is pulled inside; a negative one reads as Normal)
         const int lw = (int)j.num("desk_list_w", out->desk_list_w);
@@ -239,6 +240,12 @@ bool settings_from_json(const std::string& text, Settings* out) {
     }
     out->desk_card_done = json_bool(j, "desk_card_done", out->desk_card_done);
     out->desk_switch_note = json_bool(j, "desk_switch_note", out->desk_switch_note);
+    if (!json_bool(j, "desk_default_v1", false)) {   // one-time: the Library desk became the default layout; a file without the marker is moved to it once (a later pick sticks)
+        out->ui_layout = "desk";
+        out->desk_card_done = true;
+        out->desk_switch_note = true;
+    }
+    out->desk_default_v1 = true;
     out->option_sections = j.str("option_sections", out->option_sections);
     out->show_friends = json_bool(j, "show_friends", out->show_friends);
     out->tv_start = json_bool(j, "tv_start", out->tv_start);

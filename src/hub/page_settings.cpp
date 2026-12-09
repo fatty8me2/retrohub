@@ -4,6 +4,7 @@
 #include "gamepack.h"
 #include "display.h"
 #include "desk_view.h"
+#include "libview_ui.h"
 
 /* ---------- Settings ---------- */
 
@@ -296,12 +297,9 @@ void tab_general() {
     gap();
     display_settings_ui();
     gap();
-    settings_label("Layout");   // ui_layout: applies at once (desk_view.cpp)
-    if (ImGui::RadioButton("Traditional", !desk_layout_on())) desk_set_layout(false);
-    ImGui::SameLine();
-    if (ImGui::RadioButton("Library desk", desk_layout_on())) desk_set_layout(true);
-    text_wrapped_disabled("Traditional: shelves and covers, with games opening as a page.");
-    text_wrapped_disabled("Library desk: your games in a list, with the selected game always open beside it.");
+    settings_label("View");   // ui_layout + lib_layout: applies at once (lib_view_button)
+    lib_view_button("set_view", ImGui::GetFrameHeight(), false);
+    text_wrapped_disabled("You can also change it with the View button in the Library.");
     if (desk_layout_on()) {   // desk_list_w: the list column of the Library desk (also set by dragging the line beside the list)
         ImGui::Dummy(ImVec2(0, sp(1.f)));
         settings_label("List width");

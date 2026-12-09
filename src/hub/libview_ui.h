@@ -2,6 +2,7 @@
 /* All Games layouts: grid / list / compact grid / showcase, the A-Z jump strip, the layout switcher. libview_ui.cpp.
  * Pure parts (letters, column sort, virtual rows) are libview_logic.h. */
 #include "libview_logic.h"
+#include "view_pick_logic.h"
 #include <string>
 
 struct SDL_Renderer;
@@ -9,8 +10,16 @@ struct SDL_Texture;
 
 hubui::LibLayout lib_layout();                        // the saved layout (Settings::lib_layout)
 void lib_set_layout(hubui::LibLayout l);              // saves it, keeps the selected game in view
-float lib_switcher_width();                           // the top bar's layout switcher (6 icon cells, + the Mixed toggle on Shelf), 0 when it is not shown
+float lib_switcher_width();                           // the top bar's View button (+ the Mixed toggle on Shelf), 0 when it is not shown
 void lib_switcher();                                  // draws it at the cursor
+
+/* The View picker (view_pick_logic.h): one labelled button listing every view (Library desk, Grid, List, Compact, Showcase, Shelf, Cases),
+ * in the Library's top bar (lib_switcher), the desk's toolbar and Settings > General. */
+void lib_view_glyph(ImDrawList* dl, ImVec2 c, float h, hubui::ViewPick v, ImU32 col);   // the per-view glyph, centred at c, height h
+hubui::ViewPick lib_view_current();                 // the view the two stored settings describe
+void lib_view_pick(hubui::ViewPick v);              // switch to it at once (Desk sets ui_layout, the rest Traditional's All Games layouts)
+void lib_view_menu();                               // the picker's rows, drawn between BeginPopup / EndPopup (lib_view_button opens it)
+bool lib_view_button(const char* id, float h, bool icon_only);   // chip button "View: <name>" (or just the glyph); true when pressed
 /* The body of All Games under the chips: fills the rest of the page (grid child + jump strip). `bar_h` = selected-bar height below. */
 void lib_body(float bar_h);
 bool lib_layout_has_bar();                            // the selected-game bar below the body (not in Showcase)
