@@ -27,10 +27,10 @@
 namespace hubdesk {
 
 /* ---- the setting (hub.json "ui_layout") ---- */
-constexpr const char* kTraditional = "traditional";   // the default: a missing or unknown value reads as Traditional
-constexpr const char* kDesk = "desk";
+constexpr const char* kTraditional = "traditional";   // the player's pick; only exactly this value keeps Traditional
+constexpr const char* kDesk = "desk";   // the default: a missing or unknown value reads as the Library desk
 inline bool is_desk(const std::string& v) { return v == kDesk; }
-inline std::string normalize_layout(const std::string& v) { return v == kDesk ? std::string(kDesk) : std::string(kTraditional); }
+inline std::string normalize_layout(const std::string& v) { return v == kTraditional ? std::string(kTraditional) : std::string(kDesk); }
 
 /* ---- input ---- */
 struct Game {

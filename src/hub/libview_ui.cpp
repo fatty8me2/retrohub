@@ -27,6 +27,7 @@
 #include "online_caps.h"
 #include "shelf_draw.h"
 #include "shelf_logic.h"
+#include "desk_view.h"
 #include "ui_scroll.h"
 
 #include <SDL.h>
@@ -1081,98 +1082,185 @@ void lib_sort_chip_changed() {
 
 static float switcher_cell() { return ImGui::GetFontSize() + sp(1.75f); }
 static float shelf_toggle_w() { return ImGui::CalcTextSize("Mixed").x + sp(3.5f); }
+static float view_button_h() { return switcher_cell(); }   // the chips' height (Sort, Friends' games)
+
+/* The labelled button's width (lib_view_button's non-icon case): sp(1) + glyph + sp(.75) + "View: <name>" + sp(.5) + arrow + sp(1) */
+static float view_button_w(float h) {
+    const std::string label = std::string("View: ") + hubui::view_pick_name(lib_view_current());
+    return sp(2.f) + h * 0.55f + sp(0.75f) + ImGui::CalcTextSize(label.c_str()).x + sp(0.5f) + ImGui::GetFontSize() * 1.1f;
+}
+static float lib_view_button_w() { return view_button_w(view_button_h()); }
+
 float lib_switcher_width() {
-    if (A.view != LibView::All) return 0.f;
-    return switcher_cell() * (float)hubui::kLibLayouts * 1.2f + sp(0.5f) + (lib_layout() == LibLayout::Shelf ? shelf_toggle_w() + sp(1.f) : 0.f);
+    return lib_view_button_w() + sp(1.f) + (A.view == LibView::All && lib_layout() == LibLayout::Shelf ? shelf_toggle_w() : 0.f);
 }
 
 void lib_switcher() {
-    if (A.view != LibView::All) return;
-    const float h = switcher_cell(), cw = h * 1.2f;
+    const float h = view_button_h();
     ImVec2 o = ImGui::GetCursorScreenPos();
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const float nc = (float)hubui::kLibLayouts;
-    dl->AddRectFilled(o, o + ImVec2(cw * nc, h), ui::PANEL, h * 0.5f);
-    dl->AddRect(o, o + ImVec2(cw * nc, h), ui::HAIRLINE, h * 0.5f, 0, 1.f);
-    const LibLayout cur = lib_layout();
+    float total_w = lib_view_button_w() + sp(1.f);
     ImGui::PushID("libswitch");
-    for (int i = 0; i < hubui::kLibLayouts; ++i) {
-        ImGui::SetCursorScreenPos(o + ImVec2(cw * (float)i, 0));
-        ImGui::PushID(i);
-        bool pressed = ImGui::InvisibleButton("l", ImVec2(cw, h), ImGuiButtonFlags_EnableNav);
-        bool hov = ImGui::IsItemHovered(), foc = ImGui::IsItemFocused() && ImGui::GetIO().NavVisible;
-        ImVec2 p0 = ImGui::GetItemRectMin(), p1 = ImGui::GetItemRectMax();
-        const bool on = cur == (LibLayout)i;
-        ImVec2 q0 = p0 + ImVec2(sp(0.2f), sp(0.2f)), q1 = p1 - ImVec2(sp(0.2f), sp(0.2f));
-        if (on) dl->AddRectFilled(q0, q1, ui::ACCENT, h * 0.5f);
-        else if (hov || foc) dl->AddRectFilled(q0, q1, ui::FRAME_HOV, h * 0.5f);
-        const ImU32 col = on ? IM_COL32_WHITE : (hov || foc) ? ui::TEXT : ui::TEXT2;
-        const ImVec2 c((p0.x + p1.x) * 0.5f, (p0.y + p1.y) * 0.5f);
-        const float u = h * 0.19f;   // glyph unit
-        switch ((LibLayout)i) {
-            case LibLayout::Grid:
-                for (int a = 0; a < 2; ++a) for (int b = 0; b < 2; ++b) dl->AddRectFilled(ImVec2(c.x - u * 1.05f + a * u * 1.15f, c.y - u * 1.05f + b * u * 1.15f), ImVec2(c.x - u * 0.1f + a * u * 1.15f, c.y - u * 0.1f + b * u * 1.15f), col, 1.5f);
-                break;
-            case LibLayout::List:
-                for (int b = 0; b < 3; ++b) {
-                    float y = c.y + (b - 1) * u * 0.95f;
-                    dl->AddRectFilled(ImVec2(c.x - u * 1.1f, y - u * 0.22f), ImVec2(c.x - u * 0.5f, y + u * 0.22f), col, 1.f);
-                    dl->AddRectFilled(ImVec2(c.x - u * 0.2f, y - u * 0.22f), ImVec2(c.x + u * 1.15f, y + u * 0.22f), col, 1.f);
-                }
-                break;
-            case LibLayout::Compact:
-                for (int a = 0; a < 3; ++a) for (int b = 0; b < 3; ++b) dl->AddRectFilled(ImVec2(c.x - u * 1.2f + a * u * 0.85f, c.y - u * 1.2f + b * u * 0.85f), ImVec2(c.x - u * 0.6f + a * u * 0.85f, c.y - u * 0.6f + b * u * 0.85f), col, 0.5f);
-                break;
-            case LibLayout::Shelf:   // two planks with a few standing games
-                for (int b = 0; b < 2; ++b) {
-                    const float y = c.y + (b ? 1.35f : -0.15f) * u;
-                    dl->AddRectFilled(ImVec2(c.x - u * 1.5f, y), ImVec2(c.x + u * 1.5f, y + u * 0.34f), col, 1.f);
-                    dl->AddRectFilled(ImVec2(c.x - u * 1.25f, y - u * 0.95f), ImVec2(c.x - u * 0.7f, y - 0.06f * u), col, 1.f);
-                    dl->AddRectFilled(ImVec2(c.x - u * 0.45f, y - u * 0.7f), ImVec2(c.x + u * 0.2f, y - 0.06f * u), col, 1.f);
-                    dl->AddRectFilled(ImVec2(c.x + u * 0.45f, y - u * 1.0f), ImVec2(c.x + u * 0.75f, y - 0.06f * u), col, 1.f);
-                    dl->AddRectFilled(ImVec2(c.x + u * 0.9f, y - u * 0.8f), ImVec2(c.x + u * 1.2f, y - 0.06f * u), col, 1.f);
-                }
-                break;
-            case LibLayout::Cases:   // a tall case between two turned ones, standing on a floor line
-                dl->AddRectFilled(ImVec2(c.x - u * 0.62f, c.y - u * 1.35f), ImVec2(c.x + u * 0.62f, c.y + u * 0.95f), col, 1.5f);
-                dl->AddQuadFilled(ImVec2(c.x - u * 1.5f, c.y - u * 0.9f), ImVec2(c.x - u * 0.95f, c.y - u * 0.62f), ImVec2(c.x - u * 0.95f, c.y + u * 0.62f), ImVec2(c.x - u * 1.5f, c.y + u * 0.9f), col);
-                dl->AddQuadFilled(ImVec2(c.x + u * 0.95f, c.y - u * 0.62f), ImVec2(c.x + u * 1.5f, c.y - u * 0.9f), ImVec2(c.x + u * 1.5f, c.y + u * 0.9f), ImVec2(c.x + u * 0.95f, c.y + u * 0.62f), col);
-                dl->AddRectFilled(ImVec2(c.x - u * 1.5f, c.y + u * 1.25f), ImVec2(c.x + u * 1.5f, c.y + u * 1.55f), col, 1.f);
-                break;
-            default:   // showcase: a big cover between two small ones
-                dl->AddRectFilled(ImVec2(c.x - u * 0.55f, c.y - u * 1.1f), ImVec2(c.x + u * 0.55f, c.y + u * 1.1f), col, 1.5f);
-                dl->AddRectFilled(ImVec2(c.x - u * 1.45f, c.y - u * 0.65f), ImVec2(c.x - u * 0.8f, c.y + u * 0.65f), col, 1.f);
-                dl->AddRectFilled(ImVec2(c.x + u * 0.8f, c.y - u * 0.65f), ImVec2(c.x + u * 1.45f, c.y + u * 0.65f), col, 1.f);
-                break;
-        }
-        if (foc) ui::focus_ring(dl, p0, p1, h * 0.5f);
-        if (hov) ImGui::SetTooltip("%s view", hubui::layout_name((LibLayout)i));
-        if (pressed) lib_set_layout((LibLayout)i);
-        ImGui::PopID();
-    }
+    lib_view_button("view", h, false);
     ImGui::PopID();
-    float total_w = cw * nc;
-    if (cur == LibLayout::Shelf) {   // Grouped (a shelf per console) / Mixed (one flow in the Sort chip's order)
+    if (lib_layout() == LibLayout::Shelf && A.view == LibView::All) {   // Grouped (a shelf per console) / Mixed (one flow in the Sort chip's order)
         const float tw = shelf_toggle_w();
-        ImGui::SetCursorScreenPos(o + ImVec2(total_w + sp(1.f), 0));
+        ImGui::SetCursorScreenPos(o + ImVec2(total_w, 0));
         ImGui::PushID("shelfmix");
         const bool mixed = A.st.lib_shelf_mixed;
-        const bool pressed = ImGui::InvisibleButton("m", ImVec2(tw, h), ImGuiButtonFlags_EnableNav);
-        const bool hov = ImGui::IsItemHovered(), foc = ImGui::IsItemFocused() && ImGui::GetIO().NavVisible;
-        const ImVec2 p0 = ImGui::GetItemRectMin(), p1 = ImGui::GetItemRectMax();
-        dl->AddRectFilled(p0, p1, mixed ? ui::ACCENT : (hov || foc) ? ui::FRAME_HOV : ui::PANEL, h * 0.5f);
-        dl->AddRect(p0, p1, mixed ? ui::ACCENT : ui::HAIRLINE, h * 0.5f, 0, 1.f);
-        const char* tx = mixed ? "Mixed" : "Mixed";
-        const ImVec2 ts = ImGui::CalcTextSize(tx);
-        dl->AddText(ImVec2((p0.x + p1.x - ts.x) * 0.5f, (p0.y + p1.y - ts.y) * 0.5f), mixed ? IM_COL32_WHITE : ui::TEXT2, tx);
-        if (foc) ui::focus_ring(dl, p0, p1, h * 0.5f);
-        if (hov) ImGui::SetTooltip(mixed ? "Mixed: every game on the shelves in the Sort order. Click for a shelf per console" : "A shelf per console. Click to mix them in the Sort order");
-        if (pressed) { A.st.lib_shelf_mixed = !mixed; mark_dirty(); G.lsig = ~0ull; const int p = selected_pos(G.D); if (p >= 0) { G.jump_pos = p; G.jump_center = true; } shot_trace("libview-shelf-mixed", A.st.lib_shelf_mixed ? "1" : "0"); }
+        const bool m_pressed = ImGui::InvisibleButton("m", ImVec2(tw, h), ImGuiButtonFlags_EnableNav);
+        const bool m_hov = ImGui::IsItemHovered(), m_foc = ImGui::IsItemFocused() && ImGui::GetIO().NavVisible;
+        const ImVec2 m0 = ImGui::GetItemRectMin(), m1 = ImGui::GetItemRectMax();
+        dl->AddRectFilled(m0, m1, mixed ? ui::ACCENT : (m_hov || m_foc) ? ui::FRAME_HOV : ui::PANEL, h * 0.5f);
+        dl->AddRect(m0, m1, mixed ? ui::ACCENT : ui::HAIRLINE, h * 0.5f, 0, 1.f);
+        const char* tx2 = "Mixed";
+        const ImVec2 ts = ImGui::CalcTextSize(tx2);
+        dl->AddText(ImVec2((m0.x + m1.x - ts.x) * 0.5f, (m0.y + m1.y - ts.y) * 0.5f), mixed ? IM_COL32_WHITE : ui::TEXT2, tx2);
+        if (m_foc) ui::focus_ring(dl, m0, m1, h * 0.5f);
+        if (m_hov) ImGui::SetTooltip(mixed ? "Mixed: every game on the shelves in the Sort order. Click for a shelf per console" : "A shelf per console. Click to mix them in the Sort order");
+        if (m_pressed) { A.st.lib_shelf_mixed = !mixed; mark_dirty(); G.lsig = ~0ull; const int p = selected_pos(G.D); if (p >= 0) { G.jump_pos = p; G.jump_center = true; } shot_trace("libview-shelf-mixed", A.st.lib_shelf_mixed ? "1" : "0"); }
         ImGui::PopID();
-        total_w += tw + sp(1.f);
+        total_w += tw;
     }
     ImGui::SetCursorScreenPos(o);
     ImGui::Dummy(ImVec2(total_w, h));
+}
+
+/* ---------- the View picker (used by lib_switcher, the desk's toolbar and Settings > General) ---------- */
+
+void lib_view_glyph(ImDrawList* dl, ImVec2 c, float h, hubui::ViewPick v, ImU32 col) {
+    const float u = h * 0.19f;   // glyph unit
+    switch (v) {
+        case hubui::ViewPick::Desk:   // the list in the left third, the open game page on the right
+            for (int b = 0; b < 3; ++b) {
+                const float y = c.y + (b - 1) * u * 0.95f;
+                dl->AddRectFilled(ImVec2(c.x - u * 1.5f, y - u * 0.22f), ImVec2(c.x - u * 0.35f, y + u * 0.22f), col, 1.f);
+            }
+            dl->AddRectFilled(ImVec2(c.x + u * 0.25f, c.y - u * 1.35f), ImVec2(c.x + u * 1.5f, c.y + u * 1.35f), col, 2.f);
+            break;
+        case hubui::ViewPick::Grid:
+            for (int a = 0; a < 2; ++a) for (int b = 0; b < 2; ++b) dl->AddRectFilled(ImVec2(c.x - u * 1.05f + a * u * 1.15f, c.y - u * 1.05f + b * u * 1.15f), ImVec2(c.x - u * 0.1f + a * u * 1.15f, c.y - u * 0.1f + b * u * 1.15f), col, 1.5f);
+            break;
+        case hubui::ViewPick::List:
+            for (int b = 0; b < 3; ++b) {
+                const float y = c.y + (b - 1) * u * 0.95f;
+                dl->AddRectFilled(ImVec2(c.x - u * 1.1f, y - u * 0.22f), ImVec2(c.x - u * 0.5f, y + u * 0.22f), col, 1.f);
+                dl->AddRectFilled(ImVec2(c.x - u * 0.2f, y - u * 0.22f), ImVec2(c.x + u * 1.15f, y + u * 0.22f), col, 1.f);
+            }
+            break;
+        case hubui::ViewPick::Compact:
+            for (int a = 0; a < 3; ++a) for (int b = 0; b < 3; ++b) dl->AddRectFilled(ImVec2(c.x - u * 1.2f + a * u * 0.85f, c.y - u * 1.2f + b * u * 0.85f), ImVec2(c.x - u * 0.6f + a * u * 0.85f, c.y - u * 0.6f + b * u * 0.85f), col, 0.5f);
+            break;
+        case hubui::ViewPick::Shelf:   // two planks with a few standing games
+            for (int b = 0; b < 2; ++b) {
+                const float y = c.y + (b ? 1.35f : -0.15f) * u;
+                dl->AddRectFilled(ImVec2(c.x - u * 1.5f, y), ImVec2(c.x + u * 1.5f, y + u * 0.34f), col, 1.f);
+                dl->AddRectFilled(ImVec2(c.x - u * 1.25f, y - u * 0.95f), ImVec2(c.x - u * 0.7f, y - 0.06f * u), col, 1.f);
+                dl->AddRectFilled(ImVec2(c.x - u * 0.45f, y - u * 0.7f), ImVec2(c.x + u * 0.2f, y - 0.06f * u), col, 1.f);
+                dl->AddRectFilled(ImVec2(c.x + u * 0.45f, y - u * 1.0f), ImVec2(c.x + u * 0.75f, y - 0.06f * u), col, 1.f);
+                dl->AddRectFilled(ImVec2(c.x + u * 0.9f, y - u * 0.8f), ImVec2(c.x + u * 1.2f, y - 0.06f * u), col, 1.f);
+            }
+            break;
+        case hubui::ViewPick::Cases:   // a tall case between two turned ones, standing on a floor line
+            dl->AddRectFilled(ImVec2(c.x - u * 0.62f, c.y - u * 1.35f), ImVec2(c.x + u * 0.62f, c.y + u * 0.95f), col, 1.5f);
+            dl->AddQuadFilled(ImVec2(c.x - u * 1.5f, c.y - u * 0.9f), ImVec2(c.x - u * 0.95f, c.y - u * 0.62f), ImVec2(c.x - u * 0.95f, c.y + u * 0.62f), ImVec2(c.x - u * 1.5f, c.y + u * 0.9f), col);
+            dl->AddQuadFilled(ImVec2(c.x + u * 0.95f, c.y - u * 0.62f), ImVec2(c.x + u * 1.5f, c.y - u * 0.9f), ImVec2(c.x + u * 1.5f, c.y + u * 0.9f), ImVec2(c.x + u * 0.95f, c.y + u * 0.62f), col);
+            dl->AddRectFilled(ImVec2(c.x - u * 1.5f, c.y + u * 1.25f), ImVec2(c.x + u * 1.5f, c.y + u * 1.55f), col, 1.f);
+            break;
+        default:   // showcase: a big cover between two small ones
+            dl->AddRectFilled(ImVec2(c.x - u * 0.55f, c.y - u * 1.1f), ImVec2(c.x + u * 0.55f, c.y + u * 1.1f), col, 1.5f);
+            dl->AddRectFilled(ImVec2(c.x - u * 1.45f, c.y - u * 0.65f), ImVec2(c.x - u * 0.8f, c.y + u * 0.65f), col, 1.f);
+            dl->AddRectFilled(ImVec2(c.x + u * 0.8f, c.y - u * 0.65f), ImVec2(c.x + u * 1.45f, c.y + u * 0.65f), col, 1.f);
+            break;
+    }
+}
+
+hubui::ViewPick lib_view_current() { return hubui::view_pick_current(desk_layout_on() ? "desk" : "traditional", A.st.lib_layout); }
+
+void lib_view_pick(hubui::ViewPick v) {
+    if (v == hubui::ViewPick::Desk) {
+        desk_set_layout(true);
+    } else {
+        desk_set_layout(false);
+        lib_set_layout(hubui::view_pick_layout(v));
+        A.view = LibView::All;   // the layouts belong to All Games
+        A.page = Page::Library;
+    }
+    shot_trace("view-pick", hubui::view_pick_name(v));
+}
+
+void lib_view_menu() {
+    const hubui::ViewPick cur = lib_view_current();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImFont* nf = ui::F.bold;
+    ImFont* bf = ImGui::GetFont();
+    const float icon = sp(4.f), pad = sp(0.6f), gap = sp(0.2f);
+    const float row_h = nf->FontSize + gap + bf->FontSize + pad * 2.f;
+    float text_w = 0.f;   // every row as wide as the widest name / blurb
+    for (int i = 0; i < hubui::kViewPicks; ++i) {
+        text_w = std::max(text_w, nf->CalcTextSizeA(nf->FontSize, FLT_MAX, 0.f, hubui::view_pick_name((hubui::ViewPick)i)).x);
+        text_w = std::max(text_w, bf->CalcTextSizeA(bf->FontSize, FLT_MAX, 0.f, hubui::view_pick_blurb((hubui::ViewPick)i)).x);
+    }
+    const float row_w = icon + text_w + sp(1.5f);
+    for (int i = 0; i < hubui::kViewPicks; ++i) {
+        const hubui::ViewPick v = (hubui::ViewPick)i;
+        if (v == hubui::ViewPick::Grid) {   // a caption and a thin rule between the Library desk and Traditional's layouts
+            ImGui::PushFont(ui::F.cap);
+            ImGui::PushStyleColor(ImGuiCol_Text, ui::TEXT2);
+            ImGui::TextUnformatted("Traditional");
+            ImGui::PopStyleColor();
+            ImGui::PopFont();
+            const ImVec2 rp = ImGui::GetCursorScreenPos();
+            dl->AddLine(ImVec2(rp.x, rp.y - sp(0.3f)), ImVec2(rp.x + row_w, rp.y - sp(0.3f)), ui::HAIRLINE, 1.f);
+        }
+        const bool on = v == cur;
+        ImGui::PushID(i);
+        const bool sel = ImGui::Selectable("##vp", on, 0, ImVec2(row_w, row_h));
+        const ImVec2 p0 = ImGui::GetItemRectMin(), p1 = ImGui::GetItemRectMax();
+        const bool hot = ImGui::IsItemHovered() || ImGui::IsItemFocused();
+        lib_view_glyph(dl, ImVec2(p0.x + icon * 0.5f, (p0.y + p1.y) * 0.5f), sp(3.f), v, on ? ui::ACCENT : hot ? ui::TEXT : ui::TEXT2);
+        dl->AddText(nf, nf->FontSize, ImVec2(p0.x + icon, p0.y + pad), ui::TEXT, hubui::view_pick_name(v));
+        dl->AddText(bf, bf->FontSize, ImVec2(p0.x + icon, p0.y + pad + nf->FontSize + gap), ui::TEXT2, hubui::view_pick_blurb(v));
+        if (on) ImGui::SetItemDefaultFocus();   // the menu opens on the current view
+        if (sel) { lib_view_pick(v); ImGui::CloseCurrentPopup(); }
+        ImGui::PopID();
+    }
+}
+
+bool lib_view_button(const char* id, float h, bool icon_only) {
+    const float cell = switcher_cell();
+    if (icon_only) h = std::min(h, cell);   // the desk toolbar: a square chip, no wider than it is tall
+    const hubui::ViewPick cur = lib_view_current();
+    const std::string label = std::string("View: ") + hubui::view_pick_name(cur);
+    const float w = icon_only ? h : view_button_w(h);
+    const bool pressed = ImGui::InvisibleButton(id, ImVec2(w, h), ImGuiButtonFlags_EnableNav);   // drawn below (a Button would paint the id)
+    const bool hov = ImGui::IsItemHovered(), foc = ImGui::IsItemFocused() && ImGui::GetIO().NavVisible;
+    const ImVec2 p0 = ImGui::GetItemRectMin(), p1 = ImGui::GetItemRectMax();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(p0, p1, hov || foc ? ui::FRAME_HOV : ui::PANEL, h * 0.5f);
+    dl->AddRect(p0, p1, ui::HAIRLINE, h * 0.5f, 0, 1.f);
+    if (foc) ui::focus_ring(dl, p0, p1, h * 0.5f);
+    const ImU32 col = hov || foc ? ui::TEXT : ui::TEXT2;
+    if (icon_only) {
+        lib_view_glyph(dl, ImVec2((p0.x + p1.x) * 0.5f, (p0.y + p1.y) * 0.5f), h * 0.5f, cur, col);
+    } else {
+        lib_view_glyph(dl, ImVec2(p0.x + sp(1.f) + h * 0.55f * 0.5f, (p0.y + p1.y) * 0.5f), h * 0.55f, cur, col);
+        const float ty = p0.y + (h - ImGui::GetFontSize()) * 0.5f, tx = p0.x + sp(1.f) + h * 0.55f + sp(0.75f);
+        dl->AddText(ui::F.body, ui::F.body->FontSize, ImVec2(tx, ty), ui::TEXT2, "View: ");
+        dl->AddText(ui::F.body, ui::F.body->FontSize, ImVec2(tx + ImGui::CalcTextSize("View: ").x, ty), hov || foc ? ui::TEXT : ui::TEXT, hubui::view_pick_name(cur));
+        const float ax = p1.x - sp(1.f) - ImGui::GetFontSize() * 1.1f, ay = (p0.y + p1.y) * 0.5f, aw = ImGui::GetFontSize() * 0.55f;
+        dl->AddTriangleFilled(ImVec2(ax, ay - aw * 0.5f), ImVec2(ax + aw, ay - aw * 0.5f), ImVec2(ax + aw * 0.5f, ay + aw * 0.5f), col);
+    }
+    if (hov || (icon_only && foc)) ImGui::SetTooltip("View: %s\nPick how your games are shown", hubui::view_pick_name(cur));
+    if (pressed) {   // the menu opens just below the button, left edge aligned
+        ImGui::SetNextWindowPos(ImVec2(p0.x, p1.y + sp(0.5f)), ImGuiCond_Appearing);
+        ImGui::OpenPopup("##view_menu");
+    }
+    if (ImGui::BeginPopup("##view_menu", ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove)) {
+        lib_view_menu();
+        ImGui::EndPopup();
+    }
+    return pressed;
 }
 
 void lib_body(float bar_h) {

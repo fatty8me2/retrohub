@@ -499,7 +499,7 @@ void library_top_bar() {
     hubui::lc::Plan plan;   // which controls are icon-only
     const bool dice = A.view == LibView::Home && !A.lib.empty();   // L7: Surprise me
     float total = bh + sp(1.f) + add_games_header_width(bh) + (dice ? bh + sp(1.f) : 0.f);
-    const float sw_w = lib_switcher_width() + (A.view == LibView::All ? sp(1.f) : 0.f);
+    const float sw_w = lib_switcher_width() + (A.view == LibView::All || A.view == LibView::Home ? sp(1.f) : 0.f);
     bool util_low = false;     // wrapped AND still tight: dice / rescan buttons on the second row, right-aligned
     bool wrap_chips = false;   // sort / layout / friends chips on a second row (see below)
     {   // the search box gives way so the pinned right-hand buttons (Add games...) are never pushed past the edge (narrow window / Friends panel open)
@@ -564,7 +564,7 @@ void library_top_bar() {
         }
         if (!sort_icon && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", sort_tip);
     }
-    if (A.view == LibView::All) {   // layout switcher: grid / list / compact / showcase
+    if (A.view == LibView::All || A.view == LibView::Home) {   // the View button (Home and All Games)
         ImGui::SameLine(0, sp(1.f));
         lib_switcher();
     }
