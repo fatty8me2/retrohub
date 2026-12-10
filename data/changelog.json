@@ -1,6 +1,18 @@
 {
   "versions": [
     {
+      "version": "1.48.0",
+      "date": "2026-12-09",
+      "title": "Library desk is the new default view",
+      "new": [
+        "A View button next to the other library options lists every way to show your library: Library desk, Grid, List, Compact, Showcase, Shelf and Cases, each with a short description. Pick one and it applies at once. It's also in Settings > General"
+      ],
+      "improved": [
+        "The Library desk (your games in a list, with the selected game open beside it) is now the default view. Everyone moves to it once; if you'd rather keep the old look, pick another view with the View button and it sticks"
+      ],
+      "fixed": []
+    },
+    {
       "version": "1.47.1",
       "date": "2026-12-08",
       "title": "Discord shows what you're playing",
