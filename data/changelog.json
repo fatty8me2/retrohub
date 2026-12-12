@@ -1,6 +1,20 @@
 {
   "versions": [
     {
+      "version": "1.49.0",
+      "date": "2026-12-12",
+      "title": "Longshot 4.1 for Ocarina of Time",
+      "new": [
+        "Ocarina of Time's native Longshot option now builds Longshot 4.1 (the active continuation of Hookshot) using its self-contained Windows builder"
+      ],
+      "improved": [
+        "Building Longshot 4.1 no longer requires Visual Studio, a Windows SDK or Microsoft's AV1 Video Extension — it needs a Vulkan 1.3 graphics card, 12 GB of memory and 10 GB free, and builds in about 10 to 20 minutes",
+        "Hookshot and Longshot now check their own PC requirements separately on the game's page, so PCs without Visual Studio or 70 GB free can still build Longshot 4.1",
+        "Existing Longshot 1.0 builds keep working as before; pressing Rebuild upgrades to Longshot 4.1 and keeps your saves in the same vault shared with Lichii, Fritchii and Hookshot"
+      ],
+      "fixed": []
+    },
+    {
       "version": "1.48.0",
       "date": "2026-12-09",
       "title": "Library desk is the new default view",
