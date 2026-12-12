@@ -280,10 +280,10 @@ void language_row(bool enabled) {
     ImGui::EndDisabled();
 }
 
-void problems_list(const hs::Requirements& r) {
+void problems_list(const hs::Requirements& r, hs::Flavor f) {
     using ui::sp;
     int i = 0;
-    for (const hs::Problem& p : hs::requirement_problems(r)) {
+    for (const hs::Problem& p : hs::requirement_problems(r, f)) {
         ImGui::PushID(i++);
         ImGui::PushStyleColor(ImGuiCol_Text, ui::WARN);
         ImGui::Bullet();
@@ -329,17 +329,16 @@ void draw_which(const hub::GameEntry& e, const View& v) {
     }
 }
 
-void draw_not_built(const hub::GameEntry& e, const View& v, hs::Flavor f, bool* problems_shown) {
+void draw_not_built(const hub::GameEntry& e, const View& v, hs::Flavor f) {
     using ui::sp;
     const FV& fv = v.f[(int)f];
     const hs::FlavorInfo& fi = hs::info(f);
     const bool other_busy = v.running && v.st.flavor != f;
     if (f == hs::Flavor::Longshot) {
-        // (v2.0.5 is the Hookshot release Longshot started from; the audited Longshot version itself is fi.source_version)
-        wrapped(std::string(fi.name) + " is a fork of Hookshot by another author. It starts from an older Hookshot (v2.0.5) and only takes changes its "
-                "author has played through. It fixes night lighting. It prepares its shaders at the first start, inside the game window, so the first "
-                "start takes a few minutes. RetroHub builds it on this PC from your own copy of the game, the same way as Hookshot: about 45 minutes, and "
-                "70 GB free while building. It is experimental, like Hookshot.",
+        wrapped(std::string(fi.name) + " (v4.1.0) is the active native Windows continuation of Hookshot, with no emulator. It needs no Visual Studio or "
+                "Windows add-ons, prepares shaders during the build, and reads your game file in place (keep your .nup where it is). RetroHub downloads "
+                "its builder and builds it on this PC from your own copy of the game. It takes about 10 to 20 minutes and needs 10 GB free while "
+                "building. You can keep using your PC, and it pauses while you play.",
                 ui::TEXT2);
     } else {
         wrapped("Hookshot is an experimental native Windows version of this game, with no emulator. It may be rough in places, so it stays "
@@ -349,27 +348,29 @@ void draw_not_built(const hub::GameEntry& e, const View& v, hs::Flavor f, bool* 
     }
     ImGui::Dummy(ImVec2(0, sp(0.5f)));
     const bool busy = !HU.fake.on && hs::requirements_busy();
+    // Hookshot and Longshot have DIFFERENT requirements (Longshot v4.1.0: no VS/SDK/mesh shaders, only Vulkan 1.3, 12 GB RAM, 10 GB free):
+    // check each flavor on its own so a PC without Visual Studio still sees "Your PC can build it" for Longshot and can click "Build it".
+    std::vector<hs::Problem> pr;
+    bool flavor_ok = false;
     if (!v.req.checked) {
         wrapped(busy ? "Checking your PC..." : "Checking...", ui::TEXT3);
     } else {
-        const std::vector<hs::Problem> pr = hs::requirement_problems(v.req);
-        if (pr.empty()) {
+        pr = hs::requirement_problems(v.req, f);
+        flavor_ok = pr.empty();
+        if (flavor_ok) {
             ImGui::PushStyleColor(ImGuiCol_Text, ui::GOOD);
             ImGui::TextUnformatted(v.req.gpu_name.empty() ? "Your PC can build it." : ("Your PC can build it (" + v.req.gpu_name + ").").c_str());
             ImGui::PopStyleColor();
-        } else if (!*problems_shown) {   // the problems are the same for both flavors: listed once
-            *problems_shown = true;
-            problems_list(v.req);
         } else {
-            wrapped("Your PC has the same problems as listed above.", ui::TEXT3);
+            problems_list(v.req, f);
         }
     }
     if (fv.cancelled_note) wrapped("The last build was cancelled.", ui::TEXT3);
     ImGui::Dummy(ImVec2(0, sp(0.5f)));
     language_row(!other_busy);
     ImGui::Dummy(ImVec2(0, sp(0.5f)));
-    const bool can = v.req.checked && v.req.problem.empty() && !busy && !other_busy;
-    if (v.req.checked && !v.req.problem.empty()) wrapped("Build it is off until this is sorted. Press Check again afterwards.", ui::TEXT3);
+    const bool can = v.req.checked && flavor_ok && !busy && !other_busy;
+    if (v.req.checked && !flavor_ok) wrapped("Build it is off until this is sorted. Press Check again afterwards.", ui::TEXT3);
     if (other_busy) wrapped("Another build is running.", ui::TEXT3);
     if (ui::button("Build it", ImVec2(0, sp(4.f)), true, can, ui::Icon::Bolt) && !HU.fake.on) {
         std::string err;
@@ -390,7 +391,10 @@ void draw_building(const View& v, hs::Flavor f) {
     std::snprintf(pct, sizeof pct, "%d%%", (int)(v.st.overall * 100.f + 0.5f));
     ImGui::ProgressBar(std::min(1.f, std::max(0.f, v.st.overall)), ImVec2(-1, sp(2.f)), pct);
     if (paused) wrapped("Paused while you play. It carries on when the game closes.", ui::WARN);
-    else wrapped(std::string("Building the native ") + hs::info(f).name + " version. You can keep using your PC; this takes about 45 minutes.", ui::TEXT3);
+    else {
+        const char* time = hs::uses_builder(f) ? "about 10 to 20 minutes" : "about 45 minutes";
+        wrapped(std::string("Building the native ") + hs::info(f).name + " version. You can keep using your PC; this takes " + time + ".", ui::TEXT3);
+    }
     ImGui::Dummy(ImVec2(0, sp(0.5f)));
     if (!HU.confirm_cancel) {
         if (ui::button("Cancel", ImVec2(0, sp(4.f)), false, true, ui::Icon::Close)) HU.confirm_cancel = true;
@@ -420,7 +424,7 @@ void draw_kit_actions(const View& v) {
     }
 }
 
-void draw_ready(const hub::GameEntry& e, const View& v, hs::Flavor f, bool* problems_shown) {
+void draw_ready(const hub::GameEntry& e, const View& v, hs::Flavor f) {
     using ui::sp;
     const FV& fv = v.f[(int)f];
     const hs::FlavorInfo& fi = hs::info(f);
@@ -439,10 +443,13 @@ void draw_ready(const hub::GameEntry& e, const View& v, hs::Flavor f, bool* prob
             if (!HU.fake.on && !hs::requirements_cached().checked) hs::refresh_requirements_async(e);
         }
     } else {
-        wrapped("Build it again from your game file. It takes about 45 minutes. Your saves are kept.", ui::TEXT2);
+        const char* time = hs::uses_builder(f) ? "about 10 to 20 minutes" : "about 45 minutes";
+        wrapped(std::string("Build it again from your game file. It takes ") + time + ". Your saves are kept.", ui::TEXT2);
         language_row(true);
-        if (v.req.checked && !v.req.problem.empty() && !*problems_shown) { *problems_shown = true; problems_list(v.req); }
-        const bool can = v.req.checked && v.req.problem.empty() && !other_busy;
+        // per-flavor: show this flavor's own requirement problems (Longshot has different ones from Hookshot)
+        std::vector<hs::Problem> pr = v.req.checked ? hs::requirement_problems(v.req, f) : std::vector<hs::Problem>{};
+        if (v.req.checked && !pr.empty()) problems_list(v.req, f);
+        const bool can = v.req.checked && pr.empty() && !other_busy;
         ImGui::Dummy(ImVec2(0, sp(0.25f)));
         if (ui::button("Rebuild now", ImVec2(0, sp(4.f)), true, can, ui::Icon::Bolt) && !HU.fake.on) {
             std::string err;
@@ -489,7 +496,7 @@ void fake_anchor_apply() {   // in the page's own window
 }
 
 /* One flavor's section. PushID per flavor: both sections use the same button labels ("Build it", "Rebuild", ...). */
-void draw_flavor(const hub::GameEntry& e, const View& v, hs::Flavor f, bool* problems_shown) {
+void draw_flavor(const hub::GameEntry& e, const View& v, hs::Flavor f) {
     using ui::sp;
     ImGui::PushID((int)f + 100);
     ImGui::Dummy(ImVec2(0, sp(0.75f)));
@@ -498,9 +505,9 @@ void draw_flavor(const hub::GameEntry& e, const View& v, hs::Flavor f, bool* pro
     ImGui::TextUnformatted((std::string("Native version (") + hs::info(f).name + ")").c_str());   // its own section: the runner choice above is not part of it
     ImGui::PopFont();
     switch (v.f[(int)f].mode) {
-        case Mode::NotBuilt: draw_not_built(e, v, f, problems_shown); break;
+        case Mode::NotBuilt: draw_not_built(e, v, f); break;
         case Mode::Building: draw_building(v, f); break;
-        case Mode::Ready: draw_ready(e, v, f, problems_shown); break;
+        case Mode::Ready: draw_ready(e, v, f); break;
         case Mode::Failed: draw_failed(e, v, f); break;
     }
     ImGui::PopID();
@@ -573,8 +580,7 @@ void hookshot_details_section(const hub::GameEntry& e) {
     ImGui::Dummy(ImVec2(0, sp(0.25f)));
     draw_which(e, v);
 
-    bool problems_shown = false;   // the requirement problems are the same for both flavors: only the first section that needs them lists them
-    for (const hs::Flavor f : hs::kFlavors) draw_flavor(e, v, f, &problems_shown);
+    for (const hs::Flavor f : hs::kFlavors) draw_flavor(e, v, f);   // each flavor checks its own requirements (Hookshot vs Longshot differ)
     if (v.kit_there) {
         ImGui::Dummy(ImVec2(0, sp(0.75f)));
         draw_kit_actions(v);

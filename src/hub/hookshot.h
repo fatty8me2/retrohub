@@ -28,9 +28,9 @@ constexpr const char* kPreviousAuditedCommit = "137c423589f178bb4274e339b17b4dfd
  * The game's own save files sit in it unwrapped: the same bytes Lichii keeps under nand/user/save/0../<uuid>/<TID>. */
 constexpr const char* kSaveRel = "save/5a3c9e1f0b7d24680000000000000001";   // relative to user_dir()
 
-/* ---- flavors: the native builds RetroHub can make for this one game. Hookshot is the original; Longshot (github.com/madebyjordan/Longshot,
- * GPL-3.0-or-later) is a fork of Hookshot v2.0.5 that only merges changes its author has played. Both are built the same way from the player's
- * own game file (hookshot_build.h), live in their own folder, and share the save through the vault. docs/HOOKSHOT.md, "Longshot". ---- */
+/* ---- flavors: the native builds RetroHub can make for this one game. Hookshot is the original; Longshot (git.magicbean.dev/MagicBeanDev/Longshot,
+ * GPL-3.0-or-later) is the active continuation of Hookshot, built with its self-contained release builder (longshot-builder v4.1.0). Both live in
+ * their own folder and share the save through the vault. docs/HOOKSHOT.md, "Longshot". ---- */
 enum class Flavor { Hookshot = 0, Longshot = 1 };
 constexpr int kFlavorCount = 2;
 struct FlavorInfo {
@@ -40,9 +40,9 @@ struct FlavorInfo {
     const char* exe_rel;            // the game program inside game_dir(f) (what Play starts)
     const char* user_rel;           // the folder that holds save\ (kSaveRel is relative to it), inside game_dir(f)
     const char* source_commit;      // the audited source RetroHub builds
-    const char* source_version;     // "v2.1.0" | "v1.0.0"
+    const char* source_version;     // "v2.1.0" | "v4.1.0"
     const char* previous_commit;    // an older audited source whose builds keep working ("" = none)
-    const char* source_zip;         // in data\hookshot beside RetroHub.exe
+    const char* source_zip;         // in data\hookshot beside RetroHub.exe ("" when the flavor downloads a self-contained release builder instead of shipping a source zip)
     const char* source_zip_sha256;
     int journal_kind;               // hubjournal::Entry::emu_kind: 100 Hookshot, 101 Longshot (not hubemu::Kind values)
     const char* manifest_suffix;    // the save session's "last agreed" manifest: "-hookshot" | "-longshot"
@@ -73,6 +73,20 @@ bool write_stamp(const std::string& dir, const Stamp& s);
 /* Ready to play from `dir` (default game_dir(f)): the flavor's files exist and the stamp names its source_commit or previous_commit.
  * why (optional): what is missing, in plain words. */
 bool ready(std::string* why = nullptr, const std::string& dir = std::string(), Flavor f = Flavor::Hookshot);
+
+/* True for Flavor::Longshot (uses the self-contained longshot-builder), false for Flavor::Hookshot. */
+bool uses_builder(Flavor f);
+
+/* True if `dir` (default game_dir(Flavor::Longshot)) holds an existing Longshot v1.0.0 flat build: hookshot.exe present, Longshot.exe absent,
+ * stamp commit == previous_commit. Used to keep old v1.0.0 builds working until they are rebuilt. */
+bool is_legacy_longshot(const std::string& dir = std::string());
+
+/* <game_dir(f)>/profile: the folder the self-contained Longshot builder uses for its own profile data. */
+std::string profile_dir(Flavor f = Flavor::Longshot);
+
+/* False for Longshot v4.1.0 (dav1d is built in), true for Hookshot or legacy Longshot v1.0.0. RetroHub asks the player to install the
+ * Microsoft "AV1 Video Extension" only when this returns true. */
+bool needs_av1_extension(Flavor f, const std::string& dir = std::string());
 /* A build that is ready() but made from the flavor's previous audited source: the card offers the newer one as a rebuild. */
 bool is_older_audited(const Stamp& s, Flavor f = Flavor::Hookshot);
 

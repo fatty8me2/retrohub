@@ -951,6 +951,8 @@ static void launch_hookshot(const hub::GameEntry& e, const RunInfo& ri, const st
     const hookshot::FlavorInfo& fi = hookshot::info(fl);
     const std::string name = fi.name;
     const std::string exe = hookshot::exe_path(fl);
+    /* Longshot v4.1.0 uses a self-contained builder with its own CLI and env vars. Legacy Longshot v1.0.0 and Hookshot v2.1.0 use the old flat layout. */
+    const bool builder_ls = hookshot::uses_builder(fl) && !hookshot::is_legacy_longshot(hookshot::game_dir(fl));
     if (g_headless) {
         shot_trace("external", std::string(fi.id) + " ready | " + exe);
         set_notice("Headless test run: launch skipped.");
@@ -958,7 +960,13 @@ static void launch_hookshot(const hub::GameEntry& e, const RunInfo& ri, const st
     }
     if (hookshot::swap_in_progress() && hookshot::build_status().flavor == fl) { set_notice(name + " is being updated: try again in a moment.", 8.0); return; }   // (the other flavor's swap never touches this one's folder)
     if (hubemu::is_running(exe)) { set_notice(name + " is already running. Close it first, then start the game from RetroHub.", 10.0); return; }
-    if (!hookshot::av1_decoder_present(true)) { hookshot_av1_ask(e); return; }   // Hookshot would open a top-most box over the game: ask here instead
+    /* For Longshot v4.1.0, also check if longshot-game.exe is running from builds/default/ */
+    if (builder_ls) {
+        const std::string game_exe = hookshot::game_dir(fl) + plat::kSep + "builds" + plat::kSep + "default" + plat::kSep + "longshot-game.exe";
+        if (hookshot::exe_running_from(game_exe)) { set_notice(name + " is already running. Close it first, then start the game from RetroHub.", 10.0); return; }
+    }
+    /* Longshot v4.1.0 bundles dav1d 1.5.4 and does not need Microsoft's AV1 Video Extension. */
+    if (hookshot::needs_av1_extension(fl) && !hookshot::av1_decoder_present(true)) { hookshot_av1_ask(e); return; }   // Hookshot would open a top-most box over the game: ask here instead
     /* One lock for launching and replaying a leftover session (session_journal.h): held until the spawn has returned and the journal is written.
      * A replay is copying a save tree right now: say so instead of freezing the frame. */
     std::unique_lock<std::mutex> session_guard(hubjournal::session_lock(), std::try_to_lock);
@@ -970,11 +978,23 @@ static void launch_hookshot(const hub::GameEntry& e, const RunInfo& ri, const st
         return;
     }
     std::vector<std::pair<std::string, std::string>> env;
-    if (hub::gs::is_fullscreen(gs_values_for(e))) env.push_back({"HOS_FULLSCREEN", "1"});
-    env.push_back({"HOOKSHOT_NO_UPDATE_CHECK", "1"});   // Hookshot v2.1.0 would ask GitHub for a newer release and could open a top-most box: never over a game
-    env.push_back({"HOS_DISCORD", "0"});                // and would set a Discord status by default
-    env.push_back({"HOOKSHOT_NO_AV1_NOTICE", "1"});     // RetroHub asked about the AV1 decoder itself (above); the game's own box stays shut
-    env.push_back({"RX_VK_NO_MESH_WARNING", "1"});      // the builder already checked the graphics card: no top-most warning box
+    std::string args = "";
+    if (builder_ls) {
+        /* Longshot v4.1.0: use the CLI with --profile and set its specific env vars */
+        args = "play --profile " + quote(hookshot::profile_dir(fl)) + " --output text";
+        if (hub::gs::is_fullscreen(gs_values_for(e))) env.push_back({"HOS_FULLSCREEN", "1"});
+        const std::string cache_dir = (std::filesystem::u8path(hookshot::kit_dir()) / "longshot-cache").u8string();
+        env.push_back({"LONGSHOT_CACHE", cache_dir});
+        env.push_back({"HOS_SYSTEM_MODS_OFF", "discord"});   // disables Longshot 4.1's Discord system mod
+        env.push_back({"LONGSHOT_NO_AV1_NOTICE", "1"});      // suppresses any AV1 popup
+    } else {
+        /* Hookshot v2.1.0 or legacy Longshot v1.0.0: keep exact existing behavior */
+        if (hub::gs::is_fullscreen(gs_values_for(e))) env.push_back({"HOS_FULLSCREEN", "1"});
+        env.push_back({"HOOKSHOT_NO_UPDATE_CHECK", "1"});   // Hookshot v2.1.0 would ask GitHub for a newer release and could open a top-most box: never over a game
+        env.push_back({"HOS_DISCORD", "0"});                // and would set a Discord status by default
+        env.push_back({"HOOKSHOT_NO_AV1_NOTICE", "1"});     // RetroHub asked about the AV1 decoder itself (above); the game's own box stays shut
+        env.push_back({"RX_VK_NO_MESH_WARNING", "1"});      // the builder already checked the graphics card: no top-most warning box
+    }
     RunInfo r = ri;
     auto jr = std::make_shared<hubjournal::Entry>();   // the pending-session journal: replayed at the next hub start when the hub is closed during play
     jr->emu_kind = fi.journal_kind;   // (not a hubemu::Kind: 100 Hookshot, 101 Longshot)
@@ -995,7 +1015,7 @@ static void launch_hookshot(const hub::GameEntry& e, const RunInfo& ri, const st
     if (sess->active) g_journal_next = jr;
     std::string cwd = dir_of(exe);   // the program's own folder (Longshot's sits in bin\)
     while (!cwd.empty() && (cwd.back() == '\\' || cwd.back() == '/')) cwd.pop_back();
-    const bool started = spawn(exe, "", cwd, env, r);
+    const bool started = spawn(exe, args, cwd, env, r);
     g_journal_next.reset();
     if (started) { g_hookshot_run = true; g_native_name = name; }
     else { autotest_log("external: spawn failed"); hubjournal::abort_unspawned(*jr, jdir, false); }

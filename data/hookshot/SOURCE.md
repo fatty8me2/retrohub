@@ -16,16 +16,29 @@
 The archive holds no game data, keys or executables. RetroHub builds the game from it on the player's own PC, from the
 player's own copy of the game, and never shares what it builds.
 
-## Longshot
+## Longshot (v4.1.0)
 
-`longshot-src-5c1f00d.zip` is `git archive --format=zip` of https://github.com/madebyjordan/Longshot at commit
-`5c1f00dd444e735bf27b73b2f91c0617f930ddac` (tag v1.0.0), unmodified. Longshot is a fork of Hookshot v2.0.5 (`232eecbd`).
+RetroHub no longer ships a Longshot source zip. `longshot-src-5c1f00d.zip` is removed; instead RetroHub downloads the official
+self-contained Windows release archive over HTTPS from https://git.magicbean.dev/MagicBeanDev/Longshot (GPL-3.0-or-later), tag
+**v4.1.0**, commit `73526462ec8e38f7a9a5abdb7300331e9cf8d5dc` (2026-12-08). Longshot is the active continuation of Hookshot, maintained
+by Team MagicBean.
 
-- sha256 `ec0aaa4590c1e28de932d429074d8171c340447ef227a9686aceb0e6ccc072ee`. RetroHub checks this hash before it unpacks the archive.
-- License: GPL-3.0-or-later (`LICENSE` inside the archive), with the same bundled third-party notices as Hookshot.
-- Audited by RetroHub on 2026-11-14 in two parts. Hookshot 137c423 to v2.0.5 (`232eecbd`): CLEAN WITH NOTES. v2.0.5 to Longshot v1.0.0: CLEAN
-  WITH NOTES. Notes: the only network code in the game is the start-up update check, now pointed at `madebyjordan/longshot`, which RetroHub
-  keeps off (`HOOKSHOT_NO_UPDATE_CHECK=1`, and no `hookshot_version.txt` is ever written); the shipped `lists/pipeline_states.bin` is data.
-- Built into its own folders (`<kit>\src-longshot`, `<kit>\work-longshot`, `<data>\emulators\longshot`). See `docs/HOOKSHOT.md`, "Longshot".
+- File: `https://git.magicbean.dev/MagicBeanDev/Longshot/releases/download/v4.1.0/longshot-builder-v4.1.0-windows-x64-recomplauncher.zip`
+  - Exact size: **163,837,278 bytes**
+  - SHA-256: `4668233de6d78efa6c56aa981c702abc1e258c66ee4f7bedc8539e77aa2efa8d`
+  RetroHub verifies size and SHA-256 before unpacking.
+- The archive holds windowed `Longshot.exe` (a self-contained Rust builder carrying llvm-mingw, FFmpeg 9.0.2 + dav1d 1.5.4,
+  Vulkan/SPIR-V/VMA headers, SDL3/SDL2, and Longshot v4.1.0 sources + prebuilt objects) and `recomplauncher.json`. It holds no game
+  data, keys or game executables.
+- Requirements for Longshot v4.1.0: no Visual Studio C++ tools or Windows SDK (uses bundled llvm-mingw); no Microsoft AV1 Video
+  Extension (uses bundled dav1d 1.5.4); a Vulkan 1.3 GPU (mesh shaders recommended, not required — Longshot 4.1 includes a compute
+  mesh fallback); 12 GB RAM minimum (16 GB recommended), 10 GB free disk space; the game file is a `.nup` or loose dump
+  (`exefs/` + `romfs/`), build `e0f3ccfa` (update v131072). Longshot 4.1 reads the `.nup` in place, so the player must keep it where
+  it is.
+- Built into its own folders (`<data>\emulators\longshot`, `<data>\emulators\hookshot-kit\longshot-builder`,
+  `<data>\emulators\hookshot-kit\longshot-cache`). See `docs/HOOKSHOT.md`, "Longshot".
 
-Same as above: the archive holds no game data, keys or executables.
+The previously audited Longshot v1.0.0 builds (commit `5c1f00dd444e735bf27b73b2f91c0617f930ddac`) remain accepted and playable as an
+older audited build; the card offers Rebuild to v4.1.0, and rebuilding migrates existing user/save/ saves into `profile/saves/save/`.
+
+Same as above: nothing in the download holds game data, keys or executables.

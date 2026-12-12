@@ -37,9 +37,10 @@ enum class BuildState { Idle, Preparing, Downloading, Checking, Building, Paused
 struct Requirements {
     bool vs_cpp = false;      // Visual Studio's C++ tools (vswhere) AND a Windows SDK: vs_tools && win_sdk
     bool vulkan_mesh = false; // a Vulkan 1.3 device with VK_EXT_mesh_shader (vulkan-1.dll probe; NVIDIA tested only)
+    bool vulkan_13 = false;   // true when a Vulkan >= 1.3 physical device exists, even without VK_EXT_mesh_shader
     std::string gpu_name;
-    uint64_t ram_gb = 0;      // need >= 16
-    uint64_t free_gb = 0;     // on the data_dir() drive; need >= 70 (60 build + headroom)
+    uint64_t ram_gb = 0;      // need >= 16 (Hookshot), >= 12 (Longshot)
+    uint64_t free_gb = 0;     // on the data_dir() drive; need >= 70 (Hookshot), >= 10 (Longshot)
     std::string game_path;    // the player's .nup (or dump folder) for this game, from the library entry
     std::string problem;      // the first blocking problem in plain words ("" = can build)
     std::string fix_hint;     // what to do about it ("Install Visual Studio Build Tools with 'Desktop development with C++'")
@@ -121,11 +122,15 @@ std::vector<std::string> game_source_args(const GameSource& g);   // {"--nup", f
 /* Each failed requirement with its words. id: game | vs | sdk | vulkan | ram | disk. url/button: a "go and fix it" link ("" = none). */
 struct Problem { std::string id, text, hint, url, button; };
 constexpr uint64_t kNeedRamGb = 16, kNeedFreeGb = 70;
-std::vector<Problem> requirement_problems(const Requirements& r);
-void fill_requirement_problem(Requirements* r);    // sets problem / fix_hint from the first of requirement_problems()
+constexpr uint64_t kLongshotNeedRamGb = 12, kLongshotNeedFreeGb = 10;
+std::vector<Problem> requirement_problems(const Requirements& r, Flavor f = Flavor::Hookshot);
+void fill_requirement_problem(Requirements* r, Flavor f = Flavor::Hookshot);    // sets problem / fix_hint from the first of requirement_problems()
 
 /* How far along the whole pipeline a stage is (0..1): the kit steps, the check, then make_game.py's own stages by id. */
 float overall_for(const std::string& stage_id, float stage_progress);
+
+/* Parse one JSON Lines event from Longshot v4.1.0 builder (--output json). Updates *st and returns true when it was a valid event. */
+bool parse_longshot_event(const std::string& line, BuildStatus* st);
 
 /* ---- hashes (Windows BCrypt) ---- */
 enum class HashAlg { Sha256, Sha512 };

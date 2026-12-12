@@ -29,8 +29,8 @@ New-Item -ItemType Directory -Force $Out | Out-Null
 $Sizes = @($Sizes | ForEach-Object { "$_" -split "," } | Where-Object { $_ })
 Add-Type -AssemblyName System.Drawing
 
-# ---- an isolated copy of the library (small top-level files + art), optionally with the fake Hookshot build and a vault settings file ----
-function New-Copy([string]$tag, [bool]$ready, [string]$gameSettingsJson = "") {
+# ---- an isolated copy of the library (small top-level files + art), optionally with the fake Hookshot or Longshot build and a vault settings file ----
+function New-Copy([string]$tag, [bool]$ready, [string]$gameSettingsJson = "", [string]$nativeFlavor = "hookshot") {
     $run = Join-Path $env:TEMP ("rh_hsui_" + $tag + "_" + [guid]::NewGuid().ToString("N").Substring(0, 6))
     New-Item -ItemType Directory -Force $run | Out-Null
     Copy-Item (Join-Path $Build "RetroHub.exe"), (Join-Path $Build "SDL2.dll") $run
@@ -46,10 +46,22 @@ function New-Copy([string]$tag, [bool]$ready, [string]$gameSettingsJson = "") {
     $hubText = [regex]::Replace($hubText, '"vault_dir"\s*:\s*"[^"]*"', ('"vault_dir": "' + $vault.Replace('\', '\\') + '"'))
     [IO.File]::WriteAllText($hubPath, $hubText, (New-Object System.Text.UTF8Encoding $false))
     if ($ready) {
-        $h = Join-Path $ud "emulators\hookshot"
-        New-Item -ItemType Directory -Force (Join-Path $h "romfs") | Out-Null
-        foreach ($f in "hookshot.exe", "hookshot_vk.dll", "SDL2.dll") { [IO.File]::WriteAllBytes((Join-Path $h $f), [byte[]]@()) }
-        [IO.File]::WriteAllText((Join-Path $h "retrohub_hookshot.json"), '{"commit":"8ef84611049f4fc31835a0b12793cf074ed49c3c","game_build":"e0f3ccfa","built":1794066770,"source":"x","size":1}')
+        if ($nativeFlavor -eq "longshot") {
+            # Longshot v4.1.0 layout: Longshot.exe at root, builds\default\ with longshot_build.json and longshot-game.exe, profile\saves\save
+            $h = Join-Path $ud "emulators\longshot"
+            New-Item -ItemType Directory -Force (Join-Path $h "builds\default") | Out-Null
+            New-Item -ItemType Directory -Force (Join-Path $h "profile\saves\save") | Out-Null
+            [IO.File]::WriteAllBytes((Join-Path $h "Longshot.exe"), [byte[]]@())
+            [IO.File]::WriteAllBytes((Join-Path $h "builds\default\longshot_build.json"), [byte[]]@())
+            [IO.File]::WriteAllBytes((Join-Path $h "builds\default\longshot-game.exe"), [byte[]]@())
+            [IO.File]::WriteAllText((Join-Path $h "retrohub_hookshot.json"), '{"commit":"73526462ec8e38f7a9a5abdb7300331e9cf8d5dc","game_build":"e0f3ccfa","built":1794066770,"source":"x","size":1}')
+        } else {
+            # Hookshot v2.1.0 layout: flat structure with hookshot.exe, hookshot_vk.dll, SDL2.dll, romfs\
+            $h = Join-Path $ud "emulators\hookshot"
+            New-Item -ItemType Directory -Force (Join-Path $h "romfs") | Out-Null
+            foreach ($f in "hookshot.exe", "hookshot_vk.dll", "SDL2.dll") { [IO.File]::WriteAllBytes((Join-Path $h $f), [byte[]]@()) }
+            [IO.File]::WriteAllText((Join-Path $h "retrohub_hookshot.json"), '{"commit":"8ef84611049f4fc31835a0b12793cf074ed49c3c","game_build":"e0f3ccfa","built":1794066770,"source":"x","size":1}')
+        }
     }
     if ($gameSettingsJson) {
         New-Item -ItemType Directory -Force (Join-Path $vault "_settings") | Out-Null

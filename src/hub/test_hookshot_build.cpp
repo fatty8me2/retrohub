@@ -96,6 +96,62 @@ static void test_protocol() {
     CHECK(parse_protocol_line("@@stage read Reading your game files", nullptr));   // null status: only classifies
 }
 
+/* ---- Longshot v4.1.0 JSON event parser ---- */
+static void test_longshot_events() {
+    BuildStatus st;
+    
+    // stage event
+    CHECK(parse_longshot_event("{\"v\":1,\"type\":\"stage\",\"stage\":\"compile\",\"text\":\"Compiling the game\"}", &st));
+    CHECK_EQ(st.stage_id, std::string("compile"));
+    CHECK_EQ(st.stage, std::string("Compiling the game"));
+    CHECK_EQ(st.progress, 0.f);
+    CHECK(st.state == BuildState::Building);
+    
+    // progress event with fraction and overall
+    CHECK(parse_longshot_event("{\"v\":1,\"type\":\"progress\",\"stage\":\"compile\",\"fraction\":0.5,\"overall\":0.6}", &st));
+    CHECK(st.progress > 0.499f && st.progress < 0.501f);
+    // overall = 0.14 + 0.85 * 0.6 = 0.14 + 0.51 = 0.65
+    CHECK(st.overall > 0.649f && st.overall < 0.651f);
+    
+    // build_progress event
+    CHECK(parse_longshot_event("{\"v\":1,\"type\":\"build_progress\",\"fraction\":0.8,\"seconds\":42}", &st));
+    // overall = 0.14 + 0.85 * 0.8 = 0.14 + 0.68 = 0.82
+    CHECK(st.overall > 0.819f && st.overall < 0.821f);
+    
+    // check event (ok)
+    BuildStatus c;
+    CHECK(parse_longshot_event("{\"v\":1,\"type\":\"check\",\"ok\":true,\"build\":\"e0f3ccfa\",\"text\":\"Supported\"}", &c));
+    CHECK_EQ(c.stage_id, std::string("check"));
+    CHECK(c.error.empty());
+    
+    // check event (bad)
+    CHECK(parse_longshot_event("{\"v\":1,\"type\":\"check\",\"ok\":false,\"build\":\"deadbeef\",\"text\":\"Wrong build\"}", &c));
+    CHECK_EQ(c.stage_id, std::string("check"));
+    CHECK_EQ(c.error, std::string("Wrong build"));
+    
+    // done event
+    BuildStatus d;
+    CHECK(parse_longshot_event("{\"v\":1,\"type\":\"done\",\"folder\":\"C:\\\\out\",\"seconds\":123.0}", &d));
+    CHECK_EQ(d.stage_id, std::string("done"));
+    CHECK_EQ(d.progress, 1.f);
+    CHECK_EQ(d.overall, 1.f);
+    
+    // error event
+    BuildStatus e;
+    CHECK(parse_longshot_event("{\"v\":1,\"type\":\"error\",\"code\":\"disk_full\",\"text\":\"Not enough space\"}", &e));
+    CHECK(e.state == BuildState::Failed);
+    CHECK_EQ(e.error, std::string("Not enough space"));
+    
+    // unknown/log/non-JSON lines: return false and leave status unchanged
+    BuildStatus j;
+    j.stage_id = "keep";
+    j.progress = 0.5f;
+    const char* junk[] = {"plain text", "{\"v\":1,\"type\":\"log\",\"text\":\"hi\"}", "{bad"};
+    for (const char* line : junk) CHECK(!parse_longshot_event(line, &j));
+    CHECK_EQ(j.stage_id, std::string("keep"));
+    CHECK_EQ(j.progress, 0.5f);
+}
+
 static void test_jobs() {
     const uint64_t GB = 1ull << 30;
     CHECK_EQ(jobs_for(32 * GB, 22), 7);   // 32 * 0.8 / 3.5 = 7.3
@@ -134,7 +190,7 @@ static void test_hashes() {
 }
 
 static void test_pins() {
-    CHECK_EQ(pins().size(), (size_t)6);
+    CHECK_EQ(pins().size(), (size_t)7);
     for (const Pin& p : pins()) {
         CHECK(std::string(p.host).find('/') == std::string::npos);
         CHECK(p.path[0] == '/');
@@ -149,25 +205,40 @@ static void test_pins() {
     CHECK(std::string(pins()[1].path).find("/llvm/llvm-project/releases/download/llvmorg-23.1.5/") == 0);
     CHECK_EQ(std::string(pins()[1].hash), std::string("b2be33385ddc86e83511417a060de927ae8b09d1f3017cc3cdce5c73cd5029d7"));
     CHECK_EQ(pins()[0].bytes, (uint64_t)14826465);
+    
+    // Longshot v4.1.0 builder pin (index 6)
+    CHECK_EQ(std::string(pins()[6].id), std::string("longshot-builder"));
+    CHECK_EQ(std::string(pins()[6].host), std::string("git.magicbean.dev"));
+    CHECK(std::string(pins()[6].path).find("/MagicBeanDev/Longshot/releases/download/v4.1.0/") == 0);
+    CHECK_EQ(std::string(pins()[6].hash), std::string("4668233de6d78efa6c56aa981c702abc1e258c66ee4f7bedc8539e77aa2efa8d"));
+    CHECK_EQ(pins()[6].bytes, (uint64_t)163837278ull);
+    CHECK(pins()[6].alg == HashAlg::Sha256 && !pins()[6].b64);
+    
 #ifdef HOOKSHOT_DATA_DIR
     const fs::path data = HOOKSHOT_DATA_DIR;
     CHECK_EQ(hash_file_hex(HashAlg::Sha256, (data / kSourceZipName).u8string()), std::string(kSourceZipSha256));
     CHECK(!fs::exists(data / "rx_webgpu_absent.c"));   // v2.1.0 ships host/rx_nowgpu.c itself; the old placeholder would clash with it
     CHECK(!fs::exists(data / "hookshot-src-137c423.zip"));
-    // both flavors: the archive RetroHub ships hashes to the value compiled into info(); the two are different archives
+    
+    // Hookshot source zip hash check (only when source_zip is non-empty)
     for (Flavor f : kFlavors) {
         const FlavorInfo& fi = info(f);
-        CHECK_EQ(hash_file_hex(HashAlg::Sha256, (data / fi.source_zip).u8string()), std::string(fi.source_zip_sha256));
-        CHECK_EQ(std::string(fi.source_zip_sha256).size(), (size_t)64);
+        if (fi.source_zip[0] != '\0') {   // only hash when the flavor ships a source zip
+            CHECK_EQ(hash_file_hex(HashAlg::Sha256, (data / fi.source_zip).u8string()), std::string(fi.source_zip_sha256));
+            CHECK_EQ(std::string(fi.source_zip_sha256).size(), (size_t)64);
+        }
     }
+    
+    // Longshot v4.1.0: downloads its builder via pins(), does NOT ship a source zip
+    CHECK(!fs::exists(data / "longshot-src-5c1f00d.zip"));
+    CHECK(std::string(info(Flavor::Longshot).source_commit).compare(0, 8, "73526462") == 0);   // the new commit starts with 73526462
+    CHECK_EQ(std::string(info(Flavor::Longshot).source_version), std::string("v4.1.0"));
+    CHECK(std::string(info(Flavor::Longshot).previous_commit).compare(0, 7, "5c1f00d") == 0);   // the old commit starts with 5c1f00d
+    
     CHECK_EQ(std::string(info(Flavor::Hookshot).source_zip), std::string(kSourceZipName));
     CHECK_EQ(std::string(info(Flavor::Hookshot).source_zip_sha256), std::string(kSourceZipSha256));
-    CHECK_EQ(std::string(info(Flavor::Longshot).source_zip), std::string("longshot-src-5c1f00d.zip"));
-    CHECK_EQ(std::string(info(Flavor::Longshot).source_zip_sha256), std::string("ec0aaa4590c1e28de932d429074d8171c340447ef227a9686aceb0e6ccc072ee"));
-    CHECK(std::string(info(Flavor::Hookshot).source_zip) != info(Flavor::Longshot).source_zip);
-    CHECK(std::string(info(Flavor::Hookshot).source_zip_sha256) != info(Flavor::Longshot).source_zip_sha256);
-    CHECK(std::string(info(Flavor::Longshot).source_commit).compare(0, 7, "5c1f00d") == 0);   // the zip name carries the commit
     CHECK(std::string(info(Flavor::Hookshot).source_commit).compare(0, 7, "8ef8461") == 0);
+    
     // requirements.txt: every package pinned with at least one hash, nothing else installed
     const std::string req = slurp(data / "requirements.txt");
     for (const char* name : {"capstone==5.0.9", "lz4==4.4.5", "numpy==2.5.4", "unicorn==2.1.4", "zstandard==0.25.0"}) CHECK(req.find(name) != std::string::npos);
@@ -283,6 +354,47 @@ static void test_problems() {
     Requirements nogpu = ok;
     nogpu.vulkan_mesh = false;
     CHECK(requirement_problems(nogpu)[0].text.find("No graphics card") != std::string::npos);
+    
+    // ---- Longshot v4.1.0 tests ----
+    Requirements longshot_ok;
+    longshot_ok.checked = true;
+    longshot_ok.game_ok = true;
+    longshot_ok.vulkan_13 = true;   // needs Vulkan 1.3, not necessarily mesh shaders
+    longshot_ok.ram_gb = 12;        // Longshot needs >= 12 GB (vs Hookshot's 16)
+    longshot_ok.free_gb = 10;       // Longshot needs >= 10 GB (vs Hookshot's 70)
+    
+    // A PC with NO VS tools, NO Windows SDK, NO mesh shaders but Vulkan 1.3: 0 problems for Longshot, while Hookshot still reports problems!
+    std::vector<Problem> lp = requirement_problems(longshot_ok, Flavor::Longshot);
+    CHECK(lp.empty());
+    
+    // Same requirements for Hookshot: should report multiple problems (no VS, no SDK)
+    std::vector<Problem> hp = requirement_problems(longshot_ok, Flavor::Hookshot);
+    CHECK(!hp.empty());   // Hookshot still needs VS tools and Windows SDK
+    
+    // Not enough RAM for Longshot
+    Requirements longshot_low_ram = longshot_ok;
+    longshot_low_ram.ram_gb = 11;
+    lp = requirement_problems(longshot_low_ram, Flavor::Longshot);
+    CHECK_EQ(lp.size(), (size_t)1);
+    CHECK_EQ(lp[0].id, std::string("ram"));
+    CHECK(lp[0].text.find("12 GB") != std::string::npos);
+    
+    // Not enough disk space for Longshot
+    Requirements longshot_low_disk = longshot_ok;
+    longshot_low_disk.free_gb = 9;
+    lp = requirement_problems(longshot_low_disk, Flavor::Longshot);
+    CHECK_EQ(lp.size(), (size_t)1);
+    CHECK_EQ(lp[0].id, std::string("disk"));
+    CHECK(lp[0].text.find("10 GB") != std::string::npos);
+    
+    // No Vulkan 1.3 at all (neither vulkan_13 nor vulkan_mesh)
+    Requirements longshot_no_vulkan = longshot_ok;
+    longshot_no_vulkan.vulkan_13 = false;
+    longshot_no_vulkan.vulkan_mesh = false;
+    lp = requirement_problems(longshot_no_vulkan, Flavor::Longshot);
+    CHECK_EQ(lp.size(), (size_t)1);
+    CHECK_EQ(lp[0].id, std::string("vulkan"));
+    CHECK(lp[0].text.find("Vulkan 1.3") != std::string::npos);
 }
 
 static void test_overall() {
@@ -297,6 +409,21 @@ static void test_overall() {
     CHECK_EQ(overall_for("done", 0.f), 1.f);
     CHECK(overall_for("what", 0.5f) < 0.f);
     CHECK_EQ(overall_for("compile", 7.f), overall_for("compile", 1.f));
+    
+    // ---- Longshot v4.1.0 stages: kit-builder, tools, shaders ----
+    float ls_prev = -1.f;
+    for (const char* id : {"kit-builder", "tools", "shaders"}) {
+        const float a = overall_for(id, 0.f), b = overall_for(id, 1.f);
+        CHECK(a >= 0.f && a <= 1.f);   // valid range
+        CHECK(b >= 0.f && b <= 1.f);
+        CHECK(a >= ls_prev - 1e-6f);   // stages follow each other (monotonic)
+        CHECK(b > a);
+        ls_prev = b;
+    }
+    // Longshot stages should be monotonic: kit-builder < tools <= read < ... < shaders <= swap
+    CHECK(overall_for("kit-builder", 0.f) < overall_for("tools", 0.f));
+    CHECK(overall_for("tools", 1.f) <= overall_for("read", 1.f));
+    CHECK(overall_for("shaders", 1.f) <= overall_for("swap", 1.f));
 }
 
 /* ---- the swap ---- */
@@ -542,6 +669,111 @@ static void test_staging_saves() {
     }
 }
 
+/* ---- Longshot v4.1.0 swap/recovery tests ---- */
+static void test_longshot_swap() {
+    // 1. First Longshot build: staging -> game (no previous build)
+    {
+        Dirs d;
+        // Create a Longshot builder layout in staging
+        write(d.staging / "Longshot.exe", "new exe");
+        write(d.staging / "builds" / "default" / "longshot-game.exe", "game exe");
+        write(d.staging / "profile" / "profile.json", "{}");
+        
+        std::string err;
+        CHECK(swap_in(d.staging.u8string(), d.game.u8string(), d.old.u8string(), &err));
+        CHECK(slurp(d.game / "Longshot.exe") == "new exe");
+        CHECK(!has(d.staging));
+    }
+    
+    // 2. Rebuild v4.1.0 -> v4.1.0: existing saves and profile data are preserved
+    {
+        Dirs d;
+        // Old game has profile/saves and other profile files
+        write(d.game / "Longshot.exe", "old exe");
+        write(d.game / "profile" / "saves" / "save" / "slot_00" / "progress.sav", "PROGRESS");
+        write(d.game / "profile" / "settings" / "settings.toml", "SETTINGS");
+        write(d.game / "profile" / "mods" / "m.txt", "MODS");
+        write(d.game / "profile" / "longshot_env.txt", "ENV");
+        
+        // New build in staging (no saves of its own)
+        write(d.staging / "Longshot.exe", "new exe");
+        write(d.staging / "builds" / "default" / "longshot-game.exe", "game exe");
+        write(d.staging / "profile" / "profile.json", "{}");
+        
+        std::string err;
+        CHECK(swap_in(d.staging.u8string(), d.game.u8string(), d.old.u8string(), &err));
+        
+        // Saves and profile data should be preserved in the new game folder
+        CHECK(slurp(d.game / "profile" / "saves" / "save" / "slot_00" / "progress.sav") == "PROGRESS");
+        CHECK(slurp(d.game / "profile" / "settings" / "settings.toml") == "SETTINGS");
+        CHECK(slurp(d.game / "profile" / "mods" / "m.txt") == "MODS");
+        CHECK(slurp(d.game / "profile" / "longshot_env.txt") == "ENV");
+        
+        // Old folder should be deleted
+        CHECK(!has(d.old));
+        CHECK(!has(d.staging));
+    }
+    
+    // 3. Legacy v1.0.0 -> v4.1.0 migration: user/save -> profile/saves/save
+    {
+        Dirs d;
+        // Old game has legacy layout with user/save
+        write(d.game / "Longshot.exe", "old exe");
+        write(d.game / "user" / "save" / "5a3c9e1f0b7d24680000000000000001" / "progress.sav", "LEGACY_SAVE");
+        
+        // New build in staging (v4.1.0 layout)
+        write(d.staging / "Longshot.exe", "new exe");
+        write(d.staging / "builds" / "default" / "longshot-game.exe", "game exe");
+        write(d.staging / "profile" / "profile.json", "{}");
+        
+        std::string err;
+        CHECK(swap_in(d.staging.u8string(), d.game.u8string(), d.old.u8string(), &err));
+        
+        // Legacy save should be migrated into profile/saves/save
+        CHECK(slurp(d.game / "profile" / "saves" / "save" / "5a3c9e1f0b7d24680000000000000001" / "progress.sav") == "LEGACY_SAVE");
+        CHECK(!has(d.old));
+        CHECK(!has(d.staging));
+    }
+    
+    // 4. recover_swap(): restores stranded staging/profile/saves back to game/profile/saves
+    {
+        Dirs d;
+        write(d.game / "Longshot.exe", "old exe");
+        write(d.staging / "Longshot.exe", "new exe");
+        write(d.staging / "profile" / "saves" / "save" / "slot_00" / "progress.sav", "STRANDED_SAVE");
+        
+        std::string did = recover_swap(d.staging.u8string(), d.game.u8string(), d.old.u8string());
+        CHECK(!did.empty());
+        CHECK(has(d.game / "profile" / "saves" / "save" / "slot_00" / "progress.sav"));
+        CHECK(!has(d.staging / "profile" / "saves"));
+    }
+    
+    // 5. remove_staging_keeping_saves(): rescues staging/profile/saves into hookshot-saves-recovered-* before removing staging
+    {
+        Dirs d;
+        write(d.staging / "Longshot.exe", "new exe");
+        write(d.staging / "profile" / "saves" / "save" / "slot_00" / "progress.sav", "PRECIOUS_SAVE");
+        
+        std::string note;
+        CHECK(remove_staging_keeping_saves(d.staging.u8string(), d.root.u8string(), &note));
+        CHECK(!has(d.staging));
+        CHECK(!note.empty());
+        
+        // Check that saves were recovered
+        bool found = false;
+        for (fs::directory_iterator it(d.root), end; it != end; ++it) {
+            if (it->path().filename().string().find("hookshot-saves-recovered-") == 0) {
+                fs::path recovered = it->path() / "profile" / "saves" / "save" / "slot_00" / "progress.sav";
+                if (has(recovered)) {
+                    found = slurp(recovered) == "PRECIOUS_SAVE";
+                    break;
+                }
+            }
+        }
+        CHECK(found);
+    }
+}
+
 static void test_exe_running() {
 #if RH_WIN
     wchar_t me[MAX_PATH];
@@ -648,6 +880,7 @@ static int smoke_kit(const std::string& data, const std::string& sdl, const std:
 int main(int argc, char** argv) {
     if (argc >= 5 && std::string(argv[1]) == "--kit") return smoke_kit(argv[2], argv[3], argv[4]);
     test_protocol();
+    test_longshot_events();
     test_jobs();
     test_hashes();
     test_pins();
@@ -658,6 +891,7 @@ int main(int argc, char** argv) {
     test_swap();
     test_recover();
     test_staging_saves();
+    test_longshot_swap();
     test_exe_running();
     test_runner();
     test_unpack_selftest();

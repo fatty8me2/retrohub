@@ -28,6 +28,7 @@
 #include <thread>
 
 #include "../common/games.h"
+#include "../common/json.h"
 #include "../common/library.h"
 #include "../common/winutil.h"
 #if RH_WIN
@@ -253,6 +254,74 @@ bool parse_protocol_line(const std::string& line_in, BuildStatus* st) {
     return false;
 }
 
+bool parse_longshot_event(const std::string& line_in, BuildStatus* st) {
+    std::string line = trim(line_in);
+    if (line.empty() || line[0] != '{') return false;
+    json::Value v;
+    if (!json::parse(line, &v) || !v.is_object()) return false;
+    const std::string type = v.str("type");
+    if (type == "stage") {
+        if (st) { st->stage_id = v.str("stage"); st->stage = v.str("text"); st->progress = 0.f; st->state = BuildState::Building; }
+        return true;
+    }
+    if (type == "progress") {
+        if (st) {
+            if (const json::Value* fr = v.get("fraction")) {
+                if (fr->is_number()) {
+                    double d = std::min(1.0, std::max(0.0, fr->n));
+                    st->progress = (float)d;
+                }
+            }
+            const std::string sid = v.str("stage");
+            if (!sid.empty()) st->stage_id = sid;
+            if (const json::Value* ov = v.get("overall")) {
+                if (ov->is_number()) {
+                    double d = std::min(1.0, std::max(0.0, ov->n));
+                    st->overall = 0.14f + 0.85f * (float)d;
+                }
+            }
+        }
+        return true;
+    }
+    if (type == "build_progress") {
+        if (st) {
+            if (const json::Value* fr = v.get("fraction")) {
+                if (fr->is_number()) {
+                    double d = std::min(1.0, std::max(0.0, fr->n));
+                    st->overall = 0.14f + 0.85f * (float)d;
+                }
+            }
+        }
+        return true;
+    }
+    if (type == "check") {
+        if (st) {
+            st->stage_id = "check";
+            const bool ok = v.boolean("ok", false);
+            if (ok) { st->stage = v.str("text"); st->error.clear(); }
+            else {
+                st->error = v.str("text");
+                if (st->error.empty()) st->error = "Unsupported game version.";
+            }
+        }
+        return true;
+    }
+    if (type == "done") {
+        if (st) { st->stage_id = "done"; st->stage = v.str("folder"); st->progress = 1.f; st->overall = 1.f; }
+        return true;
+    }
+    if (type == "error") {
+        if (st) {
+            st->state = BuildState::Failed;
+            st->error = v.str("text");
+            if (st->error.empty()) st->error = v.str("code");
+            if (st->error.empty()) st->error = "Longshot build failed.";
+        }
+        return true;
+    }
+    return false;
+}
+
 int jobs_for(uint64_t ram_bytes, int cores) {
     if (cores < 1) cores = 1;
     if (ram_bytes == 0) return cores;
@@ -329,7 +398,7 @@ std::vector<std::string> game_source_args(const GameSource& g) {
     return {};
 }
 
-std::vector<Problem> requirement_problems(const Requirements& r) {
+std::vector<Problem> requirement_problems(const Requirements& r, Flavor f) {
     std::vector<Problem> v;
     if (!r.game_ok) {
         Problem p;
@@ -338,6 +407,34 @@ std::vector<Problem> requirement_problems(const Requirements& r) {
         p.hint = r.game_fix;
         v.push_back(p);
     }
+    if (uses_builder(f)) {
+        // Longshot v4.1.0: no VS/SDK needed (bundles llvm-mingw), needs Vulkan 1.3 (not necessarily mesh shaders), less RAM/disk
+        if (!(r.vulkan_13 || r.vulkan_mesh)) {
+            Problem p;
+            p.id = "vulkan";
+            p.text = r.gpu_name.empty() ? std::string("No graphics card with Vulkan 1.3 was found.")
+                                        : "Your graphics card (" + r.gpu_name + ") does not support Vulkan 1.3.";
+            p.hint = "Update your graphics driver and try again.";
+            v.push_back(p);
+        }
+        if (r.ram_gb < kLongshotNeedRamGb) {
+            Problem p;
+            p.id = "ram";
+            p.text = "This PC has " + std::to_string(r.ram_gb) + " GB of memory. The build needs " + std::to_string(kLongshotNeedRamGb) + " GB.";
+            p.hint = "Build it on a PC with more memory";
+            v.push_back(p);
+        }
+        if (r.free_gb < kLongshotNeedFreeGb) {
+            Problem p;
+            p.id = "disk";
+            p.text = "Only " + std::to_string(r.free_gb) + " GB is free on the drive RetroHub keeps its data on. The build needs " +
+                     std::to_string(kLongshotNeedFreeGb) + " GB while it works.";
+            p.hint = "Free some space on that drive, then check again";
+            v.push_back(p);
+        }
+        return v;
+    }
+    // Hookshot (exact existing checks)
     if (!r.vs_tools) {
         Problem p;
         p.id = "vs";
@@ -379,9 +476,9 @@ std::vector<Problem> requirement_problems(const Requirements& r) {
     return v;
 }
 
-void fill_requirement_problem(Requirements* r) {
+void fill_requirement_problem(Requirements* r, Flavor f) {
     r->vs_cpp = r->vs_tools && r->win_sdk;
-    std::vector<Problem> p = requirement_problems(*r);
+    std::vector<Problem> p = requirement_problems(*r, f);
     r->problem = p.empty() ? std::string() : p[0].text;
     r->fix_hint = p.empty() ? std::string() : p[0].hint;
 }
@@ -390,7 +487,9 @@ float overall_for(const std::string& id, float p) {
     struct Seg { const char* id; float a, b; };
     static const Seg segs[] = {{"kit-src", 0.f, 0.01f}, {"kit-python", 0.01f, 0.04f}, {"kit-llvm", 0.04f, 0.12f}, {"kit-cpm", 0.12f, 0.13f},
                                {"check", 0.13f, 0.14f},  {"read", 0.14f, 0.17f},      {"lift", 0.17f, 0.40f},     {"compile", 0.40f, 0.97f},
-                               {"finish", 0.97f, 0.99f}, {"swap", 0.99f, 1.f}};
+                               {"finish", 0.97f, 0.99f}, {"swap", 0.99f, 1.f},
+                               // Longshot v4.1.0 stages
+                               {"kit-builder", 0.00f, 0.10f}, {"tools", 0.10f, 0.14f}, {"shaders", 0.95f, 0.99f}};
     p = std::min(1.f, std::max(0.f, p));
     for (const Seg& s : segs) if (id == s.id) return s.a + (s.b - s.a) * p;
     if (id == "done") return 1.f;
@@ -421,6 +520,9 @@ const std::vector<Pin>& pins() {
         {"cpm-ffmpeg", "github.com", "/crueter-ci/FFmpeg/releases/download/9.0.2-1790726865-946fcce07b/ffmpeg-windows-amd64-9.0.2-1790726865-946fcce07b.tar.zst",
          HashAlg::Sha256, "12d23634e609137e134cfd24148c9e27ed8a4104010f010b4cd92b68b1000367", false, 7830170,
          "ffmpeg-windows-amd64-9.0.2-1790726865-946fcce07b.tar.zst", "FFmpeg 9.0.2 (Eden's CI build)"},
+        {"longshot-builder", "git.magicbean.dev", "/MagicBeanDev/Longshot/releases/download/v4.1.0/longshot-builder-v4.1.0-windows-x64-recomplauncher.zip",
+         HashAlg::Sha256, "4668233de6d78efa6c56aa981c702abc1e258c66ee4f7bedc8539e77aa2efa8d", false, 163837278ull,
+         "longshot-builder-v4.1.0-windows-x64-recomplauncher.zip", "Longshot v4.1.0 builder"},
     };
     return v;
 }
@@ -446,11 +548,110 @@ static bool is_cache_name(const std::string& n_in) {
     return starts_with(n, "hookshot_") && n.size() > 13 && n.compare(n.size() - 4, 4, ".bin") == 0;
 }
 
+/* Helper functions for Longshot v4.1.0 swap logic */
+static bool dir_nonempty(const fs::path& p) {
+    std::error_code ec;
+    if (!fs::is_directory(p, ec)) return false;
+    fs::directory_iterator it(p, ec);
+    return !ec && it != fs::directory_iterator();
+}
+static bool has_any_saves(const fs::path& dir) {
+    return has_saves(dir) || dir_nonempty(dir / "profile" / "saves");
+}
+static bool is_builder_layout(const fs::path& dir) {
+    std::error_code ec;
+    return fs::is_regular_file(dir / "Longshot.exe", ec) || fs::is_directory(dir / "profile", ec);
+}
+
 bool swap_in(const std::string& staging_s, const std::string& game_s, const std::string& old_s, std::string* err) {
     const fs::path staging = P(staging_s), game = P(game_s), old = P(old_s);
     std::error_code ec;
     auto fail = [&](const std::string& m) { if (err) *err = m; return false; };
     if (!is_dir(staging)) return fail("The new build is missing, so nothing was changed.");
+    
+    // Longshot v4.1.0 builder layout
+    if (is_builder_layout(staging)) {
+        if (!pexists(game)) {   // first build
+            if (pexists(old) && has_any_saves(old)) return fail("An earlier backup folder holds saves (" + old_s + "). It was left alone and nothing was changed.");
+            if (pexists(old)) fs::remove_all(old, ec);
+            fs::rename(staging, game, ec);
+            return ec ? fail("Could not put the new build in place: " + ec.message()) : true;
+        }
+        // Rebuild: carry over saves and profile data
+        std::vector<std::pair<fs::path, fs::path>> moved;   // from, to for rollback
+        auto rollback = [&] {
+            for (size_t i = moved.size(); i-- > 0;) { std::error_code e2; fs::rename(moved[i].second, moved[i].first, e2); }
+            moved.clear();
+        };
+        
+        // Check if game has profile/saves (v4.1.0 -> v4.1.0)
+        const bool has_profile_saves = is_dir(game / "profile" / "saves") && dir_nonempty(game / "profile" / "saves");
+        const bool has_legacy_user_save = is_dir(game / "user" / "save") && dir_nonempty(game / "user" / "save");
+        
+        if (has_profile_saves) {
+            // v4.1.0 -> v4.1.0: move profile/saves and other profile files
+            if (dir_nonempty(staging / "profile" / "saves")) return fail("The new build has saves of its own, so nothing was changed.");
+            if (is_dir(staging / "profile" / "saves") && dir_empty(staging / "profile" / "saves")) fs::remove_all(staging / "profile" / "saves", ec);
+            
+            fs::create_directories(staging / "profile", ec);
+            fs::rename(game / "profile" / "saves", staging / "profile" / "saves", ec);
+            if (ec) { rollback(); return fail("Could not move your saves into the new build (" + ec.message() + "). Both folders were kept."); }
+            moved.push_back({game / "profile" / "saves", staging / "profile" / "saves"});
+            
+            // Carry over settings, mods, longshot_env.txt if present in game and absent/empty in staging
+            for (const char* name : {"settings", "mods"}) {
+                const fs::path src = game / "profile" / name;
+                const fs::path dst = staging / "profile" / name;
+                if (is_dir(src) && dir_nonempty(src) && !(is_dir(dst) && dir_nonempty(dst))) {
+                    if (is_dir(dst)) fs::remove_all(dst, ec);
+                    fs::rename(src, dst, ec);
+                    if (ec) { rollback(); return fail("Could not move " + std::string(name) + " into the new build (" + ec.message() + ")."); }
+                    moved.push_back({src, dst});
+                }
+            }
+            const fs::path env_src = game / "profile" / "longshot_env.txt";
+            const fs::path env_dst = staging / "profile" / "longshot_env.txt";
+            if (is_file(env_src) && !is_file(env_dst)) {
+                fs::rename(env_src, env_dst, ec);
+                if (ec) { rollback(); return fail("Could not move longshot_env.txt into the new build (" + ec.message() + ")."); }
+                moved.push_back({env_src, env_dst});
+            }
+        } else if (has_legacy_user_save) {
+            // Legacy v1.0.0 -> v4.1.0 migration: user/save -> profile/saves/save
+            if (is_dir(staging / "profile" / "saves") && dir_nonempty(staging / "profile" / "saves" / "save"))
+                return fail("The new build has saves of its own, so nothing was changed.");
+            fs::create_directories(staging / "profile" / "saves", ec);
+            if (is_dir(staging / "profile" / "saves" / "save") && dir_empty(staging / "profile" / "saves" / "save"))
+                fs::remove_all(staging / "profile" / "saves" / "save", ec);
+            
+            fs::rename(game / "user" / "save", staging / "profile" / "saves" / "save", ec);
+            if (ec) { rollback(); return fail("Could not migrate your saves into the new build (" + ec.message() + "). Both folders were kept."); }
+            moved.push_back({game / "user" / "save", staging / "profile" / "saves" / "save"});
+        }
+        
+        // Rename game -> old, staging -> game
+        if (pexists(old)) {
+            if (has_any_saves(old)) { rollback(); return fail("An earlier backup folder holds saves (" + old_s + "). It was left alone and nothing was changed."); }
+            fs::remove_all(old, ec);
+            if (ec || pexists(old)) { rollback(); return fail("Could not clear the old backup folder (" + ec.message() + ")."); }
+        }
+        fs::rename(game, old, ec);
+        if (ec) { rollback(); return fail("Could not set the old build aside (" + ec.message() + "). Both folders were kept."); }
+        fs::rename(staging, game, ec);
+        if (ec) {
+            std::error_code e2;
+            fs::rename(old, game, e2);   // the old build comes back; the moved files go back into it
+            rollback();
+            return fail("Could not put the new build in place (" + ec.message() + "). The old build was kept.");
+        }
+        // Confirm saves exist before deleting old
+        if ((has_profile_saves && !is_dir(game / "profile" / "saves")) || (has_legacy_user_save && !is_dir(game / "profile" / "saves")))
+            return fail("Your saves folder is missing from the new build. The old build was kept at " + old_s + ".");
+        fs::remove_all(old, ec);   // best effort
+        return true;
+    }
+    
+    // Hookshot (flat layout): exact existing behavior
     if (!pexists(game)) {   // first build: nothing to keep
         if (pexists(old) && has_saves(old)) return fail("An earlier backup folder holds saves (" + old_s + "). It was left alone and nothing was changed.");
         fs::rename(staging, game, ec);
@@ -508,11 +709,23 @@ std::string recover_swap(const std::string& staging_s, const std::string& game_s
         fs::rename(old, game, ec);
         if (!ec) did += "put the previous build back. ";
     }
+    // Hookshot: staging/user -> game/user or old/user
     if (is_dir(staging / "user") && !dir_empty(staging / "user")) {
         const fs::path target = pexists(game) ? game : pexists(old) ? old : fs::path();
         if (!target.empty() && !pexists(target / "user")) {
             ec.clear();
             fs::rename(staging / "user", target / "user", ec);
+            if (!ec) did += "put the saves back. ";
+        }
+    }
+    // Longshot v4.1.0: staging/profile/saves -> game/profile/saves (when neither game nor old has it)
+    if (is_dir(staging / "profile" / "saves") && dir_nonempty(staging / "profile" / "saves")) {
+        const bool game_has = pexists(game) && is_dir(game / "profile" / "saves");
+        const bool old_has = pexists(old) && is_dir(old / "profile" / "saves");
+        if (pexists(game) && !game_has && !old_has) {
+            ec.clear();
+            fs::create_directories(game / "profile", ec);
+            fs::rename(staging / "profile" / "saves", game / "profile" / "saves", ec);
             if (!ec) did += "put the saves back. ";
         }
     }
@@ -524,16 +737,36 @@ bool remove_staging_keeping_saves(const std::string& staging_s, const std::strin
     std::error_code ec;
     if (note) note->clear();
     if (!pexists(staging)) return true;
-    if (has_saves(staging) || (is_dir(staging / "user") && !dir_empty(staging / "user"))) {
+    
+    // Check both Hookshot (user/) and Longshot v4.1.0 (profile/saves/) layouts
+    const bool has_user = is_dir(staging / "user") && !dir_empty(staging / "user");
+    const bool has_profile_saves = is_dir(staging / "profile" / "saves") && dir_nonempty(staging / "profile" / "saves");
+    
+    if (has_user || has_profile_saves) {
         fs::path base = P(parent_s) / ("hookshot-saves-recovered-" + stamp_for_folder());
         for (int n = 2; pexists(base) && n < 100; ++n) base = P(parent_s) / ("hookshot-saves-recovered-" + stamp_for_folder() + "-" + std::to_string(n));
         fs::create_directories(base, ec);
-        fs::rename(staging / "user", base / "user", ec);
-        if (ec) {
-            if (note) *note = "Saves were found in " + staging_s + " but could not be moved away (" + ec.message() + "). The folder was kept: move it away and try again.";
-            return false;
+        
+        if (has_user) {
+            fs::rename(staging / "user", base / "user", ec);
+            if (ec) {
+                if (note) *note = "Saves were found in " + staging_s + " but could not be moved away (" + ec.message() + "). The folder was kept: move it away and try again.";
+                return false;
+            }
         }
-        if (note) *note = "Saves from an earlier build were moved to " + S(base / "user") + ".";
+        if (has_profile_saves) {
+            fs::create_directories(base / "profile", ec);
+            fs::rename(staging / "profile" / "saves", base / "profile" / "saves", ec);
+            if (ec) {
+                if (note) *note = "Saves were found in " + staging_s + " but could not be moved away (" + ec.message() + "). The folder was kept: move it away and try again.";
+                return false;
+            }
+        }
+        if (has_user && !has_profile_saves) {
+            if (note) *note = "Saves from an earlier build were moved to " + S(base / "user") + ".";
+        } else if (note) {
+            *note = "Saves from an earlier build were moved to " + S(base) + ".";
+        }
     }
     ec.clear();
     fs::remove_all(staging, ec);
@@ -899,7 +1132,7 @@ bool game_process_name(const std::wstring& exe_w) {
     std::string n = lower(winutil::to_utf8(exe_w));
     if (n.size() > 4 && n.compare(n.size() - 4, 4, ".exe") == 0) n.resize(n.size() - 4);
     static const char* prefixes[] = {"lichii", "dolphin", "cemu", "azahar", "pcsx2", "ppsspp"};
-    static const char* exact[] = {"retrorun", "n64run", "battleship", "hookshot", "streamrun"};
+    static const char* exact[] = {"retrorun", "n64run", "battleship", "hookshot", "longshot", "longshot-game", "streamrun"};
     for (const char* p : prefixes) if (starts_with(n, p)) return true;
     for (const char* p : exact) if (n == p) return true;
     return false;
@@ -1241,6 +1474,29 @@ struct Kit {
         }
         return true;
     }
+
+    bool step_longshot_builder() {
+        const Pin& p = pin("longshot-builder");
+        say("kit-builder", "Downloading Longshot v4.1.0 builder", 0.f);
+        std::string zip_path;
+        if (!fetch(p, "kit-builder", "Downloading Longshot v4.1.0 builder", 0.0f, 0.85f, &zip_path)) return false;
+        const fs::path dest = P(io.kit) / "longshot-builder";
+        const std::string marker = "longshot-builder " + std::string(p.hash);
+        if (marker_is(dest, marker) && is_file(dest / "Longshot.exe")) {
+            say("kit-builder", "Downloading Longshot v4.1.0 builder", 1.f);
+            return true;
+        }
+        wipe(dest);
+        std::error_code ec;
+        fs::create_directories(dest, ec);
+        std::string e;
+        if (!unzip_prefix(zip_path, S(dest), "", io.cancel, [&](float f) { say("kit-builder", "Downloading Longshot v4.1.0 builder", 0.85f + 0.15f * f); }, &e))
+            return fail(e == "cancelled" ? e : "Could not unpack the Longshot builder: " + e);
+        if (!is_file(dest / "Longshot.exe")) return fail("The Longshot builder download is missing Longshot.exe.");
+        write_marker(dest, marker);
+        say("kit-builder", "Downloading Longshot v4.1.0 builder", 1.f);
+        return true;
+    }
 };
 
 }   // namespace
@@ -1250,7 +1506,7 @@ bool kit_prepare(const KitIO& io, std::string* err) {
     std::error_code ec;
     fs::create_directories(P(io.kit), ec);
     fs::create_directories(P(io.kit) / "logs", ec);
-    const bool ok = k.step_src() && k.step_python() && k.step_llvm() && k.step_cpm();
+    const bool ok = uses_builder(io.flavor) ? k.step_longshot_builder() : (k.step_src() && k.step_python() && k.step_llvm() && k.step_cpm());
     if (!ok && err) *err = k.err.empty() ? std::string("The build tools could not be set up.") : k.err;
     return ok;
 }
@@ -1321,8 +1577,9 @@ typedef int32_t(__stdcall* PFN_enum_pd)(void*, uint32_t*, void**);
 typedef void(__stdcall* PFN_pd_props)(void*, void*);
 typedef int32_t(__stdcall* PFN_enum_ext)(void*, const char*, uint32_t*, VkExtProps*);
 
-void probe_vulkan(bool* mesh, std::string* gpu) {
+void probe_vulkan(bool* mesh, bool* vk13, std::string* gpu) {
     *mesh = false;
+    *vk13 = false;
     gpu->clear();
     HMODULE dll = LoadLibraryW(L"vulkan-1.dll");   // left loaded: some drivers do not like being unloaded
     if (!dll) return;
@@ -1358,7 +1615,9 @@ void probe_vulkan(bool* mesh, std::string* gpu) {
                 if (enum_ext(d, nullptr, &ne, ex.data()) >= 0)
                     for (uint32_t i = 0; i < ne; ++i) if (std::strcmp(ex[i].name, "VK_EXT_mesh_shader") == 0) has_mesh = true;
             }
-            const bool good = api >= ((1u << 22) | (3u << 12)) && has_mesh;
+            const bool vk13_dev = api >= 0x00403000u;   // Vulkan 1.3
+            if (vk13_dev && !*vk13) *vk13 = true;
+            const bool good = vk13_dev && has_mesh;
             if (good && !*mesh) { *mesh = true; *gpu = name; }
             else if (!*mesh && gpu->empty() && type != 4 /* CPU */) *gpu = name;
         }
@@ -1402,7 +1661,7 @@ Requirements check_requirements(const hub::GameEntry& e) {
     r.game_fix = src.fix;
     r.vs_tools = find_vs_tools();
     r.win_sdk = find_windows_sdk();
-    probe_vulkan(&r.vulkan_mesh, &r.gpu_name);
+    probe_vulkan(&r.vulkan_mesh, &r.vulkan_13, &r.gpu_name);
     MEMORYSTATUSEX ms{};
     ms.dwLength = sizeof ms;
     if (GlobalMemoryStatusEx(&ms)) r.ram_gb = (ms.ullTotalPhys + (512ull << 20)) >> 30;   // rounded: a 16 GB PC reports a bit less
@@ -1573,12 +1832,161 @@ void run_build(std::string game_path, std::string key, std::string language, Fla
     probe_entry.path = game_path;
     Requirements req = check_requirements(probe_entry);
     { std::lock_guard<std::mutex> lk(g().mu); g().req = req; }
-    if (!req.problem.empty()) { log_line("requirement: " + req.problem + " | " + req.fix_hint); return bail(req.problem + (req.fix_hint.empty() ? "" : " " + req.fix_hint + ".")); }
+    // Use flavor-aware requirement check (Longshot doesn't need VS/SDK or 70 GB)
+    std::vector<Problem> probs = requirement_problems(req, fl);
+    if (!probs.empty()) {
+        const std::string msg = probs[0].text + (probs[0].hint.empty() ? "" : " " + probs[0].hint + ".");
+        log_line("requirement: " + probs[0].text + " | " + probs[0].hint);
+        return bail(msg);
+    }
     const GameSource src = resolve_game_source(game_path);
     if (src.kind == GameSource::None) return bail(src.problem);
     if (cancelled()) return was_cancelled();
 
-    // 2. the kit
+    // Longshot v4.1.0 builder path
+    if (uses_builder(fl)) {
+        // 2. the kit (only longshot-builder, not src/python/llvm/cpm)
+        set_state(BuildState::Downloading, "kit-builder", "Getting the build tools ready");
+        KitIO io;
+        io.kit = kit;
+        io.flavor = fl;
+        io.data = hub::exe_dir() + "data/hookshot";
+        io.sdl2_dll = hub::exe_dir() + "SDL2.dll";
+        io.cancel = &g().cancel;
+        io.pause = &g().pause;
+        io.report = [](const std::string& id, const std::string& text, float p) {
+            {
+                std::lock_guard<std::mutex> lk(g().mu);
+                if (g().st.stage_id != id) g().st.stage_id = id;
+                g().st.stage = text;
+                g().st.progress = p;
+            }
+            raise_overall(id, p);
+        };
+        io.log = log_line;
+        std::string err;
+        if (!kit_prepare(io, &err)) { log_line("kit: " + err); if (cancelled() || err == "cancelled") return was_cancelled(); return bail(err); }
+        if (cancelled()) return was_cancelled();
+
+        // 3. the check (Longshot.exe check --game ... --output json)
+        set_state(BuildState::Checking, "check", "Checking the game file");
+        const std::string builder_dir = S(P(kit) / "longshot-builder");
+        const std::string builder_exe = S(P(builder_dir) / "Longshot.exe");
+        const std::string game_arg = src.kind == GameSource::Nup ? src.nup : S(P(src.romfs).parent_path());
+        
+        // Clean env: drop LONGSHOT_, RX_, A64_, EMSDK, HOS_ (case-insensitive), set LONGSHOT_CACHE
+        EnvEdit clean_env;
+        clean_env.drop_prefix = {L"LONGSHOT_", L"RX_", L"A64_", L"EMSDK", L"HOS_"};
+        clean_env.set = {{L"LONGSHOT_CACHE", W(S(P(kit) / "longshot-cache"))}};
+        
+        RunCtl ctl{&g().cancel, &g().pause};
+        bool check_ok = false;
+        std::string check_text;
+        {
+            std::vector<std::string> a = {"check", "--game", game_arg, "--output", "json"};
+            BuildStatus tmp;
+            std::string e;
+            const int code = run_in_job(builder_exe, a, builder_dir, clean_env, ctl, [&](const std::string& line) {
+                log_line(line);
+                BuildStatus t;
+                if (parse_longshot_event(line, &t)) {
+                    if (t.stage_id == "check") {
+                        if (!t.error.empty()) { check_ok = false; check_text = t.error; }
+                        else { check_ok = true; check_text = t.stage; }
+                    } else if (t.state == BuildState::Failed) { check_ok = false; check_text = t.error; }
+                }
+            }, &e, true);
+            if (code == -2) return was_cancelled();
+            if (code == -1) return bail("The build tools could not start: " + e);
+            if (!check_ok || code != 0) return bail(check_text.empty() ? "This game file can't be used (exit code " + std::to_string(code) + "). See the log." : check_text);
+            log_line("check: " + check_text);
+        }
+        raise_overall("check", 1.f);
+
+        // 4. prepare staging and build
+        set_state(BuildState::Building, "tools", "Building your game");
+        std::error_code ec2;
+        fs::create_directories(P(staging) / "profile", ec2);
+        fs::create_directories(P(staging) / "builds", ec2);
+        fs::copy_file(P(builder_exe), P(staging) / "Longshot.exe", fs::copy_options::overwrite_existing, ec2);
+        if (ec2) return bail("Could not copy Longshot.exe to staging: " + ec2.message());
+        
+        const int jobs = jobs_for(total_phys_bytes(), (int)std::max(1u, std::thread::hardware_concurrency()));
+        std::string build_error;
+        {
+            std::vector<std::string> a = {"build", "--profile", S(P(staging) / "profile"), "--builds-dir", S(P(staging) / "builds"),
+                                          "--game", game_arg, "--language", language, "--jobs", std::to_string(jobs),
+                                          "--compile-shaders", "most", "--output", "json"};
+            std::string e;
+            const int code = run_in_job(S(P(staging) / "Longshot.exe"), a, staging, clean_env, ctl, [&](const std::string& line) {
+                log_line(line);
+                std::lock_guard<std::mutex> lk(g().mu);
+                BuildStatus t = g().st;
+                if (!parse_longshot_event(line, &t)) return;
+                if (t.state == BuildState::Failed) { build_error = t.error; return; }
+                g().st.stage_id = t.stage_id;
+                g().st.stage = t.stage;
+                g().st.progress = t.progress;
+                // Keep overall monotonic
+                const float o = overall_for(t.stage_id, t.progress);
+                if (o >= 0.f && o > g().st.overall) g().st.overall = o;
+                if (t.overall > 0.f && t.overall > g().st.overall) g().st.overall = t.overall;
+            }, &e, true);
+            if (code == -2) return was_cancelled();
+            if (code == -1) return bail("The build tools could not start: " + e);
+            if (code != 0 || !build_error.empty()) return bail(!build_error.empty() ? build_error : "The build stopped (exit code " + std::to_string(code) + "). See the log.");
+        }
+        
+        // Verify outputs exist
+        const fs::path build_json = P(staging) / "builds" / "default" / "longshot_build.json";
+        const fs::path game_exe = P(staging) / "builds" / "default" / "longshot-game.exe";
+        if (!is_file(build_json) || !is_file(game_exe)) return bail("The build finished but is incomplete: missing output files.");
+
+        // 5. stamp and swap
+        set_state(BuildState::Building, "swap", "Putting the game in place");
+        raise_overall("swap", 0.f);
+        if (cancelled()) return was_cancelled();
+        
+        hookshot::Stamp stamp;
+        stamp.commit = fi.source_commit;
+        stamp.game_build = kGameBuild;
+        stamp.source = game_path;
+        stamp.built = (int64_t)std::time(nullptr);
+        stamp.size = src.kind == GameSource::Nup ? (uint64_t)fs::file_size(P(src.nup), ec) : 0;
+        if (!hookshot::write_stamp(staging, stamp)) return bail("Could not write the build's stamp file.");
+        
+        // Wait for any running game process to close
+        g().swapping = true;
+        struct SwapFlag { ~SwapFlag() { g().swapping = false; } } swap_flag;
+        const std::string longshot_exe = S(P(game) / "builds" / "default" / "longshot-game.exe");
+        const std::string builder_in_game = S(P(game) / "Longshot.exe");
+        const std::string legacy_hookshot = S(P(game) / "hookshot.exe");
+        if (exe_running_from(longshot_exe) || exe_running_from(builder_in_game) || exe_running_from(legacy_hookshot)) {
+            set_state(BuildState::Building, "swap", "Waiting for the game to close");
+            log_line("swap: waiting for the game to close");
+            while (exe_running_from(longshot_exe) || exe_running_from(builder_in_game) || exe_running_from(legacy_hookshot)) {
+                for (int i = 0; i < 20; ++i) {
+                    if (cancelled()) return was_cancelled();
+                    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                }
+            }
+            set_state(BuildState::Building, "swap", "Putting the game in place");
+        }
+        
+        std::string swap_err;
+        if (!swap_in(staging, game, old, &swap_err)) {
+            log_line("swap: " + swap_err);
+            stop_monitor();
+            finish(BuildState::Failed, swap_err);
+            return;
+        }
+        fs::remove_all(P(work), ec);   // tens of GB (if any)
+        stop_monitor();
+        finish(BuildState::Done, "");
+        return;
+    }
+
+    // Hookshot v2.1.0 path (exact existing behavior)
     set_state(BuildState::Downloading, "kit-src", "Getting the build tools ready");
     KitIO io;
     io.kit = kit;

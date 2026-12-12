@@ -170,15 +170,25 @@ the vault folder Lichii uses (`<vault>\switch\<key>\battery\save\0400486024DEC00
 
 ## Longshot
 
-**What it is.** Longshot (https://github.com/madebyjordan/Longshot, GPL-3.0-or-later) is a fork of Hookshot v2.0.5 (`232eecbd`) that only
-merges changes its author has played. RetroHub builds it from the player's own game file, exactly like Hookshot, and plays it the
-same way. The version RetroHub knows is **v1.0.0**, commit `5c1f00dd444e735bf27b73b2f91c0617f930ddac`.
+**What it is.** Longshot (https://git.magicbean.dev/MagicBeanDev/Longshot, GPL-3.0-or-later) is the active continuation of Hookshot,
+maintained by Team MagicBean. RetroHub builds it from the player's own game file and plays it the same way. The version RetroHub knows
+is **v4.1.0**, commit `73526462ec8e38f7a9a5abdb7300331e9cf8d5dc` (2026-12-08).
 
-**Source.** RetroHub ships it unmodified as `data\hookshot\longshot-src-5c1f00d.zip` (`git archive` of that commit, sha256
-`ec0aaa4590c1e28de932d429074d8171c340447ef227a9686aceb0e6ccc072ee`, checked before it is unpacked). Audit, 2026-11-14, in two parts:
-Hookshot 137c423 to v2.0.5 (`232eecbd`): clean with notes. v2.0.5 to Longshot v1.0.0: clean with notes. The only network code in the game
-is the start-up update check, which Longshot points at `madebyjordan/longshot`; RetroHub keeps it off. The shipped
-`lists\pipeline_states.bin` is data. See `data/hookshot/SOURCE.md`.
+**Source.** RetroHub no longer ships a Longshot source zip (`longshot-src-5c1f00d.zip` is removed). Instead it downloads the official
+self-contained Windows release archive over HTTPS from git.magicbean.dev:
+
+- URL: `https://git.magicbean.dev/MagicBeanDev/Longshot/releases/download/v4.1.0/longshot-builder-v4.1.0-windows-x64-recomplauncher.zip`
+- Exact size: **163,837,278 bytes**
+- SHA-256: `4668233de6d78efa6c56aa981c702abc1e258c66ee4f7bedc8539e77aa2efa8d`
+
+RetroHub verifies size and SHA-256 before unpacking. The archive holds windowed `Longshot.exe` (a self-contained Rust builder carrying
+llvm-mingw, FFmpeg 9.0.2 + dav1d 1.5.4, Vulkan/SPIR-V/VMA headers, SDL3/SDL2, and Longshot v4.1.0 sources + prebuilt objects) and
+`recomplauncher.json`. It holds no game data, keys or game executables. See `data/hookshot/SOURCE.md`.
+
+**Requirements for Longshot v4.1.0.** No Visual Studio C++ tools or Windows SDK (uses bundled llvm-mingw). No Microsoft AV1 Video
+Extension (uses bundled dav1d 1.5.4). A Vulkan 1.3 GPU (mesh shaders recommended, not required — Longshot 4.1 includes a compute mesh
+fallback). 12 GB RAM minimum (16 GB recommended), 10 GB free disk space. The game file is a `.nup` or loose dump (`exefs/` + `romfs/`),
+build `e0f3ccfa` (update v131072). Longshot 4.1 reads the `.nup` in place, so the player must keep it where it is.
 
 **Setting.** `switch.runner` = `longshot` ("Longshot (native)"). Hookshot and Longshot are two separate choices: choosing one never
 starts the other. Offline only, like Hookshot.
@@ -187,33 +197,31 @@ starts the other. Offline only, like Hookshot.
 
 | Folder | What |
 | --- | --- |
-| `<data>\emulators\longshot\` | The built game (same files as Hookshot's, including `hookshot.exe`), `user\` (the saves) and the stamp `retrohub_hookshot.json` |
+| `<data>\emulators\longshot\` | The built game: `Longshot.exe` (what Play starts: `Longshot.exe play --profile <dir>\profile --output text`), `builds\default\longshot-game.exe` and `longshot_build.json`, `profile\` (`profile.json`, `settings/`, `mods/`, `saves/save/5a3c9e1f0b7d24680000000000000001/`) and the stamp `retrohub_hookshot.json` (RetroHub stamp, commit `73526462ec8e38f7a9a5abdb7300331e9cf8d5dc`) |
 | `<data>\emulators\longshot.staging\` | The build's output, while it runs |
-| `<data>\emulators\hookshot-kit\src-longshot\` | The Longshot source, unpacked |
-| `<data>\emulators\hookshot-kit\work-longshot\` | The build's working files |
+| `<data>\emulators\hookshot-kit\longshot-builder\Longshot.exe` | The downloaded Longshot builder (self-contained) |
+| `<data>\emulators\hookshot-kit\longshot-cache\` | The build cache (via `LONGSHOT_CACHE`) |
 | `<data>\emulators\hookshot-kit\{downloads,python,llvm,cpm,logs}` | Shared with Hookshot: downloaded once |
 
 Hookshot keeps the folder names it always had (`hookshot\`, `src\`, `work\`). Only one build runs at a time, whichever flavor. The stamp
-names the source commit, so a Hookshot build is never accepted as Longshot and the other way round. Longshot has no older audited
-source, so it never shows "newer version" for its own builds.
+names the source commit, so a Hookshot build is never accepted as Longshot and the other way round.
 
-**Saves.** The same mapping as Hookshot: `<longshot>\user\save\5a3c9e1f0b7d24680000000000000001` is synced with
-`<vault>\switch\<key>\battery\save\0400486024DEC000`, newest wins, with the usual `_conflicts` backups. Longshot has its own "last
-agreed" manifest (`.sync\emu-switch-<game>-longshot.json`). So a save made with Lichii, Hookshot or Longshot reaches the other two on
-the next start, on any PC. The save session journal records Hookshot as kind 100 and Longshot as kind 101.
+**Runtime behavior & privacy.** Built with `--compile-shaders` most `--output json` (no optional NVIDIA DLSS / AMD FSR 4 / Intel XeSS
+downloads requested). Launch sets `LONGSHOT_CACHE`, `HOS_SYSTEM_MODS_OFF=discord` (disables Discord presence), `LONGSHOT_NO_AV1_NOTICE=1`,
+and `HOS_FULLSCREEN=1` when fullscreen is enabled. Longshot's builder has no self-updater and the game does not check for updates.
 
-**What differs from Hookshot (found by the build study).**
+**Saves & backward compatibility.** Saves live in `<data>\emulators\longshot\profile\saves\save\5a3c9e1f0b7d24680000000000000001` and
+sync with the same vault folder (`<vault>\switch\<key>\battery\save\0400486024DEC000`) using manifest suffix `-longshot` and journal
+kind 101. So a save made with Lichii, Hookshot or Longshot reaches the other two on the next start, on any PC. Existing Longshot v1.0.0
+builds (commit `5c1f00dd444e735bf27b73b2f91c0617f930ddac`) remain accepted and playable as an older audited build; the card offers
+Rebuild to v4.1.0, and rebuilding migrates existing `user/save/` saves into `profile/saves/save/`.
 
-- No post-build shader step. Hookshot v2.1.0 runs `hookshot.exe --prepare-shaders` as the last build step; Longshot v1.0.0 does not.
-  Its shaders are prepared at the first start, inside the game window, so the first launch takes longer.
-- No Discord code at all, so `HOS_DISCORD` has no effect.
-- The update check is off twice: RetroHub sets `HOOKSHOT_NO_UPDATE_CHECK=1`, and the check only runs for a folder holding
-  `hookshot_version.txt`, which RetroHub never writes (it removes a stray one from the source and from the staging folder).
-- RetroHub also sets `HOOKSHOT_NO_AV1_NOTICE=1` and `RX_VK_NO_MESH_WARNING=1` at every launch of either flavor, so the game opens no
-  top-most box of its own. The AV1 check is still RetroHub's.
-- Longshot v1.0.0 has no stand-in for damaged `.zs` textures, which newer Hookshot has. A game copy with damaged files (for example
-  the Water Temple walls) may therefore show them wrong in Longshot.
-- The `Longshot.exe` launcher and Longshot Builder are never used. RetroHub runs `nx2\make_game.py` itself and starts `hookshot.exe`.
+**What differs from Hookshot.**
+
+- Longshot 4.1 reads the `.nup` in place (no copy), so the player must keep the game file where it is.
+- No Discord presence: `HOS_SYSTEM_MODS_OFF=discord` disables it at launch.
+- The AV1 notice is suppressed (`LONGSHOT_NO_AV1_NOTICE=1`); the AV1 check is still RetroHub's for Hookshot, but Longshot 4.1 uses bundled dav1d 1.5.4 so no Microsoft AV1 Video Extension is needed.
+- No self-updater: Longshot's builder has none and the game does not check for updates.
 
 ## Play when the chosen build is missing
 

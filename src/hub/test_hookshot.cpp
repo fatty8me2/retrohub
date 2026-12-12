@@ -59,6 +59,25 @@ static void make_build(const fs::path& d, bool exe, bool vk, bool sdl, bool romf
     }
 }
 
+// Create a Longshot v4.1.0 build directory with the new layout:
+// - Longshot.exe (the game program)
+// - builds/default/longshot_build.json
+// - builds/default/longshot-game.exe
+// - retrohub_hookshot.json with commit = info(Flavor::Longshot).source_commit
+static void make_longshot_v410(const fs::path& d, const char* commit) {
+    fs::create_directories(d);
+    write_text(d / "Longshot.exe", "x");
+    write_text(d / "builds" / "default" / "longshot_build.json", "{\"version\":\"4.1.0\"}");
+    write_text(d / "builds" / "default" / "longshot-game.exe", "x");
+    if (commit) {
+        hookshot::Stamp s;
+        s.commit = commit;
+        s.game_build = hookshot::kGameBuild;
+        s.built = 1;
+        hookshot::write_stamp(U8(d), s);
+    }
+}
+
 int main() {
     const fs::path tmp = fs::temp_directory_path() / ("hs_test_" + std::to_string(plat::current_pid()));
     std::error_code ec;
@@ -137,13 +156,23 @@ int main() {
         CHECK(h.journal_kind == 100 && l.journal_kind == 101);
         CHECK(std::string(h.manifest_suffix) == "-hookshot" && std::string(l.manifest_suffix) == "-longshot");
         CHECK(std::string(h.source_commit) == hookshot::kSourceCommit && std::string(h.source_version) == hookshot::kSourceVersion);
-        CHECK(std::string(l.source_commit) == "5c1f00dd444e735bf27b73b2f91c0617f930ddac" && std::string(l.source_version) == "v1.0.0");
+        // Longshot v4.1.0 metadata
+        CHECK(std::string(l.source_commit) == "73526462ec8e38f7a9a5abdb7300331e9cf8d5dc" && std::string(l.source_version) == "v4.1.0");
         CHECK(std::string(h.source_commit) != l.source_commit);
-        CHECK(std::string(h.previous_commit) == hookshot::kPreviousAuditedCommit && std::string(l.previous_commit).empty());
+        CHECK(std::string(h.previous_commit) == hookshot::kPreviousAuditedCommit);
+        // Longshot v4.1.0 has a previous_commit (the legacy v1.0.0 commit)
+        CHECK(std::string(l.previous_commit) == "5c1f00dd444e735bf27b73b2f91c0617f930ddac");
+        // Hookshot uses a source zip; Longshot v4.1.0 uses the self-contained builder (no source zip)
         CHECK(std::string(h.source_zip) != l.source_zip && std::string(h.source_zip_sha256) != l.source_zip_sha256);
-        CHECK(std::string(l.source_zip_sha256).size() == 64 && std::string(h.source_zip_sha256).size() == 64);
-        CHECK(std::string(l.source_zip) == "longshot-src-5c1f00d.zip");
-        CHECK(std::string(h.exe_rel) == "hookshot.exe" && std::string(l.exe_rel) == "hookshot.exe");   // Longshot v1.0.0 still builds hookshot.exe
+        CHECK(std::string(l.source_zip).empty() && std::string(l.source_zip_sha256).empty());
+        CHECK(std::string(h.source_zip_sha256).size() == 64);
+        CHECK(std::string(l.source_zip) != "longshot-src-5c1f00d.zip");   // no longer ships a source zip
+        // exe_rel: Hookshot builds hookshot.exe, Longshot v4.1.0 builds Longshot.exe
+        CHECK(std::string(h.exe_rel) == "hookshot.exe" && std::string(l.exe_rel) == "Longshot.exe");
+        // user_rel: Hookshot uses "user", Longshot v4.1.0 uses "profile/saves"
+        CHECK(std::string(h.user_rel) == "user" && std::string(l.user_rel) == "profile/saves");
+        // uses_builder(): true for Longshot (v4.1.0 self-contained builder), false for Hookshot
+        CHECK(hookshot::uses_builder(Flavor::Longshot) && !hookshot::uses_builder(Flavor::Hookshot));
         for (Flavor k : hookshot::kFlavors) { Flavor back = Flavor::Hookshot; CHECK(hookshot::flavor_from_id(hookshot::info(k).id, &back) && back == k); }
 
         // folders: distinct, under <data>\emulators\<id>; the default argument is Hookshot
@@ -152,30 +181,78 @@ int main() {
         CHECK(hookshot::game_dir() == gh && hookshot::exe_path() == hookshot::exe_path(Flavor::Hookshot) && hookshot::user_dir() == hookshot::user_dir(Flavor::Hookshot));
         CHECK(fs::u8path(gh).filename() == "hookshot" && fs::u8path(gl).filename() == "longshot");
         CHECK(fs::u8path(gh).parent_path() == fs::u8path(gl).parent_path() && fs::u8path(gl).parent_path().filename() == "emulators");
-        CHECK(fs::u8path(hookshot::exe_path(Flavor::Longshot)) == fs::u8path(gl) / "hookshot.exe");
-        CHECK(fs::u8path(hookshot::user_dir(Flavor::Longshot)) == fs::u8path(gl) / "user");
+        // exe_path: Longshot v4.1.0 uses Longshot.exe (not hookshot.exe)
+        CHECK(fs::u8path(hookshot::exe_path(Flavor::Longshot)) == fs::u8path(gl) / "Longshot.exe");
+        // user_dir: Longshot v4.1.0 uses profile/saves (not just "user")
+        CHECK(fs::u8path(hookshot::user_dir(Flavor::Longshot)) == fs::u8path(gl) / "profile" / "saves");
         CHECK(hookshot::exe_path(Flavor::Hookshot) != hookshot::exe_path(Flavor::Longshot));
         CHECK(hookshot::user_dir(Flavor::Hookshot) != hookshot::user_dir(Flavor::Longshot));
+        // profile_dir: ends with "longshot/profile" (or "longshot\profile")
+        {
+            const std::string pd = hookshot::profile_dir(Flavor::Longshot);
+            CHECK(pd.find("longshot/profile") != std::string::npos || pd.find("longshot\\profile") != std::string::npos);
+            CHECK(fs::u8path(pd).filename() == "profile");
+            CHECK(fs::u8path(pd).parent_path().filename() == "longshot");
+        }
 
         // ready(): a build stamped for one flavor is not ready as the other
         std::string why;
         make_build(tmp / "fh", true, true, true, true, hookshot::kSourceCommit);
-        make_build(tmp / "fl", true, true, true, true, l.source_commit);
+        make_longshot_v410(tmp / "fl", l.source_commit);
         CHECK(hookshot::ready(&why, U8(tmp / "fh"), Flavor::Hookshot) && why.empty());
         CHECK(hookshot::ready(&why, U8(tmp / "fl"), Flavor::Longshot) && why.empty());
-        CHECK(!hookshot::ready(&why, U8(tmp / "fh"), Flavor::Longshot) && why.find("rebuild") != std::string::npos && why.find("Longshot") != std::string::npos);
-        CHECK(!hookshot::ready(&why, U8(tmp / "fl"), Flavor::Hookshot) && why.find("rebuild") != std::string::npos && why.find("Hookshot") != std::string::npos);
+        CHECK(!hookshot::ready(&why, U8(tmp / "fh"), Flavor::Longshot) && !why.empty());   // fh has hookshot.exe, not Longshot.exe -> "not built yet"
+        CHECK(!hookshot::ready(&why, U8(tmp / "fl"), Flavor::Hookshot) && !why.empty());   // fl has Longshot.exe, not hookshot.exe -> "not built yet"
         CHECK(!hookshot::ready(&why, U8(tmp / "fl")));   // default flavor = Hookshot
-        // previous_commit only for Hookshot
+        // previous_commit only for Hookshot (Longshot's previous_commit is the legacy v1.0.0 commit)
         make_build(tmp / "fprev", true, true, true, true, hookshot::kPreviousAuditedCommit);
         CHECK(hookshot::ready(&why, U8(tmp / "fprev"), Flavor::Hookshot));
         CHECK(!hookshot::ready(&why, U8(tmp / "fprev"), Flavor::Longshot));
         hookshot::Stamp sp, sl;
         CHECK(hookshot::read_stamp(U8(tmp / "fprev"), &sp) && hookshot::is_older_audited(sp, Flavor::Hookshot) && !hookshot::is_older_audited(sp, Flavor::Longshot));
         CHECK(hookshot::read_stamp(U8(tmp / "fl"), &sl) && !hookshot::is_older_audited(sl, Flavor::Longshot) && !hookshot::is_older_audited(sl, Flavor::Hookshot));
-        make_build(tmp / "fl2", true, false, true, true, l.source_commit);
-        CHECK(!hookshot::ready(&why, U8(tmp / "fl2"), Flavor::Longshot) && why.find("hookshot_vk.dll") != std::string::npos);
-        CHECK(!hookshot::ready(&why, U8(tmp / "nothing-l"), Flavor::Longshot) && why.find("not built") != std::string::npos);
+        // Longshot v4.1.0 build with Hookshot's commit: wrong version, needs rebuild
+        make_longshot_v410(tmp / "fl-wrong", hookshot::kSourceCommit);
+        CHECK(!hookshot::ready(&why, U8(tmp / "fl-wrong"), Flavor::Longshot) && why.find("rebuild") != std::string::npos && why.find("Longshot") != std::string::npos);
+        // Longshot v4.1.0 missing longshot_build.json or longshot-game.exe causes ready() to fail with a clear message
+        {
+            fs::path d = tmp / "fl-missing-json";
+            make_longshot_v410(d, l.source_commit);
+            std::error_code ec2;
+            fs::remove_all(d / "builds", ec2);   // remove the builds folder entirely
+            CHECK(!hookshot::ready(&why, U8(d), Flavor::Longshot) && why.find("longshot_build.json") != std::string::npos);
+            make_longshot_v410(d, l.source_commit);
+            fs::remove_all(d / "builds" / "default" / "longshot-game.exe", ec2);
+            CHECK(!hookshot::ready(&why, U8(d), Flavor::Longshot) && why.find("longshot-game.exe") != std::string::npos);
+        }
+        // Legacy Longshot v1.0.0 build (hookshot.exe, hookshot_vk.dll, SDL2.dll, romfs/, stamp commit = previous_commit, NO Longshot.exe)
+        {
+            const char* legacy_commit = "5c1f00dd444e735bf27b73b2f91c0617f930ddac";
+            fs::path d = tmp / "fl-legacy";
+            make_build(d, true, true, true, true, legacy_commit);
+            // is_legacy_longshot: true for this layout
+            CHECK(hookshot::is_legacy_longshot(U8(d)));
+            // ready() accepts it (legacy builds keep working)
+            CHECK(hookshot::ready(&why, U8(d), Flavor::Longshot) && why.empty());
+            // is_older_audited: true because the stamp commit == previous_commit
+            hookshot::Stamp s;
+            CHECK(hookshot::read_stamp(U8(d), &s));
+            CHECK(hookshot::is_older_audited(s, Flavor::Longshot));
+            // needs_av1_extension: true for legacy Longshot (no dav1d built in)
+            CHECK(hookshot::needs_av1_extension(Flavor::Longshot, U8(d)));
+        }
+        // Longshot v4.1.0 build: is_legacy_longshot false, is_older_audited false, needs_av1_extension false
+        {
+            fs::path d = tmp / "fl-v410";
+            make_longshot_v410(d, l.source_commit);
+            CHECK(!hookshot::is_legacy_longshot(U8(d)));
+            hookshot::Stamp s;
+            CHECK(hookshot::read_stamp(U8(d), &s));
+            CHECK(!hookshot::is_older_audited(s, Flavor::Longshot));
+            CHECK(!hookshot::needs_av1_extension(Flavor::Longshot, U8(d)));
+        }
+        // needs_av1_extension for Hookshot is always true
+        CHECK(hookshot::needs_av1_extension(Flavor::Hookshot));
         // with no dir given, ready() looks at that flavor's own game folder
         fs::remove_all(fs::u8path(gh), ec);
         fs::remove_all(fs::u8path(gl), ec);
@@ -183,7 +260,7 @@ int main() {
         make_build(fs::u8path(gh), true, true, true, true, hookshot::kSourceCommit);
         CHECK(hookshot::ready(&why, std::string(), Flavor::Hookshot) && !hookshot::ready(&why, std::string(), Flavor::Longshot));
         fs::remove_all(fs::u8path(gh), ec);
-        make_build(fs::u8path(gl), true, true, true, true, l.source_commit);
+        make_longshot_v410(fs::u8path(gl), l.source_commit);
         CHECK(hookshot::ready(&why, std::string(), Flavor::Longshot) && !hookshot::ready(&why, std::string(), Flavor::Hookshot));
         fs::remove_all(fs::u8path(gl), ec);
     }
@@ -272,7 +349,7 @@ int main() {
 
         // only Longshot built: hookshot chosen must be NativeNotBuilt with flavor Hookshot (not Longshot, not Emulator)
         fs::remove_all(gh, ec);
-        make_build(gl, true, true, true, true, hookshot::info(Flavor::Longshot).source_commit);
+        make_longshot_v410(gl, hookshot::info(Flavor::Longshot).source_commit);
         set("hookshot");
         d = hookshot::decide(oot, v);
         CHECK(d.choice == Choice::NativeNotBuilt && d.flavor == Flavor::Hookshot && !d.why.empty());
@@ -289,9 +366,9 @@ int main() {
         set("hookshot"); d = hookshot::decide(oot, v); CHECK(d.choice == Choice::Native && d.flavor == Flavor::Hookshot); CHECK(hookshot::use_for(oot, v));
         set("longshot"); d = hookshot::decide(oot, v); CHECK(d.choice == Choice::Native && d.flavor == Flavor::Longshot); CHECK(!hookshot::use_for(oot, v));
 
-        // Hookshot's stamp inside Longshot's folder is not ready: rebuild needed
+        // Hookshot's stamp inside Longshot's folder is not ready: rebuild needed (Longshot layout with Hookshot's commit)
         fs::remove_all(gl, ec);
-        make_build(gl, true, true, true, true, hookshot::kSourceCommit);
+        make_longshot_v410(gl, hookshot::kSourceCommit);   // Longshot v4.1.0 layout but with Hookshot's commit
         set("longshot");
         d = hookshot::decide(oot, v);
         CHECK(d.choice == Choice::NativeNotBuilt && d.flavor == Flavor::Longshot && d.why.find("rebuild") != std::string::npos);

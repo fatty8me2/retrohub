@@ -15,7 +15,7 @@ Add-Type -AssemblyName System.Drawing
 
 $OOT = "switch:0400486024dec000"
 $HS_COMMIT = "8ef84611049f4fc31835a0b12793cf074ed49c3c"   # hookshot.cpp kInfo[Hookshot].source_commit (= kSourceCommit)
-$LS_COMMIT = "5c1f00dd444e735bf27b73b2f91c0617f930ddac"   # hookshot.cpp kInfo[Longshot].source_commit
+$LS_COMMIT = "73526462ec8e38f7a9a5abdb7300331e9cf8d5dc"   # Longshot v4.1.0 source commit
 $LICHII_SHA = "e6ac8c09ddd00cb64e539f2a85f9f9f32d579c772b3619aed0d4d3910a93e833"   # the same pins as qa\fritchii_shots.ps1
 $FRIT_SHA = "068fb4c66b2e32447ac7690393039043854de4b189aa7e95b34c4bf0d2a4080e"
 $utf8 = New-Object System.Text.UTF8Encoding $false
@@ -56,9 +56,20 @@ function New-Emu([string]$ud, [string]$id) {
 # fake native build: the files ready() checks (hookshot.exe, hookshot_vk.dll, SDL2.dll, romfs\) and the stamp with its source commit
 function New-Native([string]$ud, [string]$flavor, [string]$commit) {
     $dir = Join-Path $ud "emulators\$flavor"
-    New-Item -ItemType Directory -Force (Join-Path $dir "romfs") | Out-Null
-    foreach ($f in "hookshot.exe", "hookshot_vk.dll", "SDL2.dll") { [IO.File]::WriteAllBytes((Join-Path $dir $f), [byte[]]@()) }
-    Write-Text (Join-Path $dir "retrohub_hookshot.json") ('{"commit":"' + $commit + '","game_build":"e0f3ccfa","built":1794066770,"source":"qa-fake","size":1}')
+    if ($flavor -eq "longshot") {
+        # Longshot v4.1.0 layout: Longshot.exe at root, builds\default\ with longshot_build.json and longshot-game.exe, profile\saves\save
+        New-Item -ItemType Directory -Force (Join-Path $dir "builds\default") | Out-Null
+        New-Item -ItemType Directory -Force (Join-Path $dir "profile\saves\save") | Out-Null
+        [IO.File]::WriteAllBytes((Join-Path $dir "Longshot.exe"), [byte[]]@())
+        [IO.File]::WriteAllBytes((Join-Path $dir "builds\default\longshot_build.json"), [byte[]]@())
+        [IO.File]::WriteAllBytes((Join-Path $dir "builds\default\longshot-game.exe"), [byte[]]@())
+        Write-Text (Join-Path $dir "retrohub_hookshot.json") ('{"commit":"' + $commit + '","game_build":"e0f3ccfa","built":1794066770,"source":"qa-fake","size":1}')
+    } else {
+        # Hookshot v2.1.0 layout: flat structure with hookshot.exe, hookshot_vk.dll, SDL2.dll, romfs\
+        New-Item -ItemType Directory -Force (Join-Path $dir "romfs") | Out-Null
+        foreach ($f in "hookshot.exe", "hookshot_vk.dll", "SDL2.dll") { [IO.File]::WriteAllBytes((Join-Path $dir $f), [byte[]]@()) }
+        Write-Text (Join-Path $dir "retrohub_hookshot.json") ('{"commit":"' + $commit + '","game_build":"e0f3ccfa","built":1794066770,"source":"qa-fake","size":1}')
+    }
 }
 
 # one scratch RetroHub: exe + SDL2 + data\ + controls\, a userdata with hub.json, the emulators and natives, and the vault's game_settings.json
@@ -99,10 +110,10 @@ $rows = @(
     @{ id = "04"; label = "hookshot / nothing";                      emus = "lichii,fritchii"; natives = @();                                              runner = "hookshot"; expect = '^external hookshot not built \| ' },
     @{ id = "05"; label = "longshot / nothing";                      emus = "lichii,fritchii"; natives = @();                                              runner = "longshot"; expect = '^external longshot not built \| ' },
     @{ id = "06"; label = "hookshot / hookshot built";               emus = "lichii,fritchii"; natives = @(@{ flavor = "hookshot"; commit = $HS_COMMIT }); runner = "hookshot"; expect = '^external hookshot ready \| .*emulators[\\/]hookshot[\\/]hookshot\.exe$' },
-    @{ id = "07"; label = "longshot / longshot built";               emus = "lichii,fritchii"; natives = @(@{ flavor = "longshot"; commit = $LS_COMMIT }); runner = "longshot"; expect = '^external longshot ready \| .*emulators[\\/]longshot[\\/]hookshot\.exe$' },
+    @{ id = "07"; label = "longshot / longshot built";               emus = "lichii,fritchii"; natives = @(@{ flavor = "longshot"; commit = $LS_COMMIT }); runner = "longshot"; expect = '^external longshot ready \| .*emulators[\\/]longshot[\\/]Longshot\.exe$' },
     @{ id = "08"; label = "hookshot / only longshot built";           emus = "lichii,fritchii"; natives = @(@{ flavor = "longshot"; commit = $LS_COMMIT }); runner = "hookshot"; expect = '^external hookshot not built \| ' },
     @{ id = "09"; label = "longshot / only hookshot built";           emus = "lichii,fritchii"; natives = @(@{ flavor = "hookshot"; commit = $HS_COMMIT }); runner = "longshot"; expect = '^external longshot not built \| ' },
-    @{ id = "10"; label = "longshot / both built";                   emus = "lichii,fritchii"; natives = @(@{ flavor = "hookshot"; commit = $HS_COMMIT }, @{ flavor = "longshot"; commit = $LS_COMMIT }); runner = "longshot"; expect = '^external longshot ready \| .*emulators[\\/]longshot[\\/]hookshot\.exe$' },
+    @{ id = "10"; label = "longshot / both built";                   emus = "lichii,fritchii"; natives = @(@{ flavor = "hookshot"; commit = $HS_COMMIT }, @{ flavor = "longshot"; commit = $LS_COMMIT }); runner = "longshot"; expect = '^external longshot ready \| .*emulators[\\/]longshot[\\/]Longshot\.exe$' },
     @{ id = "11"; label = "lichii / both built";                     emus = "lichii,fritchii"; natives = @(@{ flavor = "hookshot"; commit = $HS_COMMIT }, @{ flavor = "longshot"; commit = $LS_COMMIT }); runner = "lichii"; expect = '(?i)^external lichii\b.*\binstalled\b' },
     @{ id = "12"; label = "hookshot / hookshot folder with Longshot commit"; emus = "lichii,fritchii"; natives = @(@{ flavor = "hookshot"; commit = $LS_COMMIT }); runner = "hookshot"; expect = '^external hookshot not built \| .*another' },
     @{ id = "1b"; label = "(extra) unset / Lichii installed, Fritchii not"; emus = "lichii"; natives = @();                                              runner = $null;      expect = '(?i)^external fritchii not-installed' }

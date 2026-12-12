@@ -41,13 +41,16 @@ bool supports(const hub::GameEntry& e) {
     return e.key.size() == want.size() || e.key[want.size()] == '-' || e.key[want.size()] == '_';
 }
 
-/* Longshot v1.0.0 builds to the same flat layout as Hookshot (its program is still hookshot.exe; the Longshot.exe launcher is a copy of its
- * builder set-up program, which RetroHub never has, so make_game.py never makes the bin\ layout). */
+/* Longshot v4.1.0 uses its self-contained release builder (longshot-builder): the game program is Longshot.exe, the build writes
+ * builds/default/longshot_build.json and builds/default/longshot-game.exe, and dav1d is built in (no AV1 extension needed).
+ * Legacy Longshot v1.0.0 builds to the same flat layout as Hookshot (hookshot.exe); is_legacy_longshot() keeps those working until rebuilt. */
 static const FlavorInfo kInfo[kFlavorCount] = {
     {Flavor::Hookshot, "hookshot", "Hookshot", "hookshot.exe", "user", kSourceCommit, kSourceVersion, kPreviousAuditedCommit,
      "hookshot-src-8ef8461.zip", "05ab70bf02640f35ef22fd670200d3f3eb0187eef31efe1f84778a0a12d283d5", 100, "-hookshot"},
-    {Flavor::Longshot, "longshot", "Longshot", "hookshot.exe", "user", "5c1f00dd444e735bf27b73b2f91c0617f930ddac", "v1.0.0", "",
-     "longshot-src-5c1f00d.zip", "ec0aaa4590c1e28de932d429074d8171c340447ef227a9686aceb0e6ccc072ee", 101, "-longshot"},
+    {Flavor::Longshot, "longshot", "Longshot", "Longshot.exe", "profile/saves",
+     "73526462ec8e38f7a9a5abdb7300331e9cf8d5dc", "v4.1.0",
+     "5c1f00dd444e735bf27b73b2f91c0617f930ddac",
+     "", "", 101, "-longshot"},
 };
 const FlavorInfo& info(Flavor f) { return kInfo[(int)f == 1 ? 1 : 0]; }
 
@@ -58,8 +61,34 @@ bool flavor_from_id(const std::string& id, Flavor* out) {
 }
 
 std::string game_dir(Flavor f) { return S(P(hub::data_dir()) / "emulators" / info(f).id); }
-std::string exe_path(Flavor f) { return S(P(game_dir(f)) / P(info(f).exe_rel)); }
-std::string user_dir(Flavor f) { return S(P(game_dir(f)) / P(info(f).user_rel)); }
+
+bool uses_builder(Flavor f) { return f == Flavor::Longshot; }
+
+bool is_legacy_longshot(const std::string& dir_in) {
+    const fs::path d = P(dir_in.empty() ? game_dir(Flavor::Longshot) : dir_in);
+    std::error_code ec;
+    if (fs::is_regular_file(d / "Longshot.exe", ec)) return false;
+    if (!fs::is_regular_file(d / "hookshot.exe", ec)) return false;
+    Stamp s;
+    return read_stamp(S(d), &s) && s.commit == info(Flavor::Longshot).previous_commit;
+}
+
+std::string profile_dir(Flavor f) { return S(P(game_dir(f)) / "profile"); }
+
+bool needs_av1_extension(Flavor f, const std::string& dir_in) {
+    if (f != Flavor::Longshot) return true;
+    return is_legacy_longshot(dir_in);
+}
+
+std::string exe_path(Flavor f) {
+    if (f == Flavor::Longshot && is_legacy_longshot(game_dir(f))) return S(P(game_dir(f)) / "hookshot.exe");
+    return S(P(game_dir(f)) / P(info(f).exe_rel));
+}
+
+std::string user_dir(Flavor f) {
+    if (f == Flavor::Longshot && is_legacy_longshot(game_dir(f))) return S(P(game_dir(f)) / "user");
+    return S(P(game_dir(f)) / P(info(f).user_rel));
+}
 
 static const char* kStampName = "retrohub_hookshot.json";
 
@@ -101,10 +130,27 @@ bool ready(std::string* why, const std::string& dir_in, Flavor f) {
     const FlavorInfo& fi = info(f);
     const fs::path d = P(dir_in.empty() ? game_dir(f) : dir_in);
     auto miss = [&](const std::string& what) { if (why) *why = what; return false; };
-    // TODO(macOS lane 7): the native port is built for Windows (hookshot.exe, hookshot_vk.dll, SDL2.dll); nothing builds it on macOS yet
-    // (hookshot_build.cpp returns "not supported"), so this honestly answers "not built yet" there. The checks stay the same on every platform.
     std::error_code ec;
-    const fs::path exe = d / P(fi.exe_rel), bin = exe.parent_path();
+
+    const bool legacy_ls = (f == Flavor::Longshot && is_legacy_longshot(S(d)));
+
+    if (uses_builder(f) && !legacy_ls) {
+        // Longshot v4.1.0 layout: <dir>/Longshot.exe, <dir>/builds/default/longshot_build.json,
+        // <dir>/builds/default/longshot-game.exe, stamp == fi.source_commit
+        if (!fs::is_regular_file(d / P(fi.exe_rel), ec)) return miss("not built yet");
+        const fs::path bdef = d / "builds" / "default";
+        if (!fs::is_regular_file(bdef / "longshot_build.json", ec)) return miss("the build is incomplete (longshot_build.json is missing)");
+        if (!fs::is_regular_file(bdef / "longshot-game.exe", ec)) return miss("the build is incomplete (longshot-game.exe is missing)");
+        Stamp s;
+        if (!read_stamp(S(d), &s)) return miss("the build was not made by RetroHub (no build stamp)");
+        if (s.commit != fi.source_commit) return miss(std::string("the build is from another ") + fi.name + " version: rebuild it");
+        if (why) why->clear();
+        return true;
+    }
+
+    // Otherwise Hookshot or legacy Longshot v1.0.0: flat layout with hookshot.exe, hookshot_vk.dll, SDL2.dll, romfs
+    const fs::path exe = legacy_ls ? (d / "hookshot.exe") : (d / P(fi.exe_rel));
+    const fs::path bin = exe.parent_path();
     if (!fs::is_regular_file(exe, ec)) return miss("not built yet");
     if (!fs::is_regular_file(bin / "hookshot_vk.dll", ec)) return miss("the build is incomplete (hookshot_vk.dll is missing)");
     if (!fs::is_regular_file(bin / "SDL2.dll", ec)) return miss("the build is incomplete (SDL2.dll is missing)");
